@@ -12,7 +12,7 @@ Testado em Ubuntu 24.04, Intel Xeon E3 v2 (Ivy Bridge, **sem AVX2**). Por isso o
 | evolution_go | `stacks/evolution-go.yaml` | evogo-jud |
 | evocrm_mcp | `stacks/evocrm-mcp.yaml` | conector MCP (Claude, ChatGPT/Codex) |
 | docuseal | `stacks/docuseal.yaml` | assinatura eletrônica (opcional) |
-| evoflow_jornadas | `stacks/evoflow-jornadas.yaml` | Kafka, Temporal e worker do Evo Flow: Jornadas executando (opcional, `britto-wizard jornadas`, 8 GB+ de RAM) |
+| evoflow_jornadas | `stacks/evoflow-jornadas.yaml` | Kafka, Temporal e os workers do Evo Flow: Jornadas e Campanhas executando (opcional, `britto-wizard jornadas`, 8 GB+ de RAM) |
 
 - `env.example`: todas as variáveis; os segredos `__GERAR_*__` são gerados pelo wizard.
 - `templates/juridico.rb`: configuração inicial jurídica (3 pipelines, etiquetas, campos, macros, automação de opt-out e funil de tráfego). É idempotente e tem `BRITTO_DRY_RUN=1`. Foi validado num CRM real em transação desfeita.
