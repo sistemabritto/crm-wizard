@@ -14,6 +14,7 @@ services:
       - MCP_ORG_NAME=${ORG_NAME}
       - MCP_DISABLED_TOOLS=message_send,template_send,conversation_start_with_template
       - TRACKING_ENABLED=true
+      - JORNADAS_ENABLED=${MCP_JORNADAS_ENABLED}   # ferramentas de Jornadas, Segmentos e Campanhas (evocrm-mcp 0.8+)
       - ACCESS_TTL_SECONDS=2592000   # sessão de 30 dias no ChatGPT/Claude (evocrm-mcp 0.7+)
       - REFRESH_TTL_DAYS=365
       - TZ=America/Sao_Paulo

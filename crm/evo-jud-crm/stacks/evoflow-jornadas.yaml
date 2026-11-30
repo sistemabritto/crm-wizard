@@ -3,8 +3,9 @@
 # Para a Jornada EXECUTAR (gatilho → espera → mensagem → etiqueta...), o Evo Flow precisa de:
 #   - Kafka: fila dos gatilhos de jornada (o ClickHouse lê dela);
 #   - Temporal: orquestra cada sessão de jornada (esperas, ramificações, reexecução);
-#   - worker: o Evo Flow em RUN_MODE=temporal-worker, que executa os passos.
-# Consumo medido numa instalação real (30/11/2026): ~700 MB a mais (Kafka ~320, worker ~270, Temporal ~80).
+#   - worker: o Evo Flow em RUN_MODE=temporal-worker, que executa os passos;
+#   - campaigns: o Evo Flow em RUN_MODE=campaign-worker, que dispara as Campanhas.
+# Consumo medido numa instalação real (30/11/2026): ~1 GB a mais (Kafka ~320, worker ~270, campaigns ~250, Temporal ~80).
 # Recomendado: VPS com 8 GB de RAM ou mais. O Temporal usa o banco pgvector (bancos temporal e temporal_visibility).
 # O código do Evo Flow usa o namespace "default" do Temporal fixo; o auto-setup o cria.
 version: "3.8"
@@ -59,6 +60,52 @@ services:
       - STORAGE_MODE=clickhouse
       - WRITE_MODE=ch-sync
       - PORT=3335
+      - LOG_LEVEL=log
+      - AUTH_APIKEY_INTEGRATION_LOCAL=${EVOFLOW_INTEGRATION_KEY}
+      - EVO_AUTH_SERVICE_URL=http://evocrm_auth:3001
+      - EVO_AUTH_VALIDATE_TOKEN_ENDPOINT=/api/v1/auth/validate
+      - EVOAI_CRM_BASE_URL=http://evocrm_crm:3000
+      # O CRM confere este valor no cabeçalho X-Service-Token: tem que ser o MESMO EVOAI_CRM_API_TOKEN do CRM.
+      - EVOAI_CRM_API_TOKEN=${EVOAI_CRM_API_TOKEN}
+      - BROKER_TYPE=rabbitmq
+      - RABBITMQ_URL=amqp://evoflow:${RABBITMQ_PASSWORD}@evocrm_rabbitmq:5672
+      - CLICKHOUSE_HOST=evocrm_clickhouse
+      - CLICKHOUSE_PORT=8123
+      - CLICKHOUSE_DATABASE=evo_campaign
+      - CLICKHOUSE_USERNAME=${CLICKHOUSE_USER}
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
+      - CLICKHOUSE_TABLE=contact_events
+      - POSTGRES_DB_HOST=pgvector
+      - POSTGRES_DB_PORT=5432
+      - POSTGRES_DB_USERNAME=postgres
+      - POSTGRES_DB_PASSWORD=${PGVECTOR_PASSWORD}
+      - POSTGRES_DB_DATABASE=evo_campaign
+      - REDIS_HOST=evocrm_redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_DB=4
+      - TEMPORAL_ADDRESS=${EVOFLOW_TEMPORAL_ADDRESS}
+      - TEMPORAL_NAMESPACE=default
+      - TEMPORAL_TASK_QUEUE=journey-execution
+      - KAFKA_BROKERS=${EVOFLOW_KAFKA_BROKERS}
+      - KAFKA_BROKERS_INTERNAL=${EVOFLOW_KAFKA_BROKERS}
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {cpus: '1', memory: 600M}}
+
+
+  # Envio das Campanhas (RUN_MODE=campaign-worker): sem ele, a Campanha é criada mas não dispara.
+  campaigns:
+    image: ${IMG_EVOFLOW}
+    command: ["sh", "-c", "until node -e 'require(\"net\").connect(7233,\"evoflow_jornadas_temporal\").on(\"connect\",()=>process.exit(0)).on(\"error\",()=>process.exit(1))'; do echo 'Waiting for temporal...'; sleep 5; done; exec node dist/main.js"]
+    environment:
+      - NODE_ENV=production
+      - RUN_MODE=campaign-worker
+      - QUEUE_MODE=direct
+      - STORAGE_MODE=clickhouse
+      - WRITE_MODE=ch-sync
+      - PORT=3336
       - LOG_LEVEL=log
       - AUTH_APIKEY_INTEGRATION_LOCAL=${EVOFLOW_INTEGRATION_KEY}
       - EVO_AUTH_SERVICE_URL=http://evocrm_auth:3001

@@ -398,6 +398,7 @@ fechar_cadastro() {
 passo_mcp() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" host pass hash tok
   cabecalho "Extra · Conector MCP (Claude, ChatGPT/Codex)"
+  mesclar_env "$D/env.example"; mesclar_env "$D/images.env"   # instalações antigas ganham as chaves novas
   perguntar host "Domínio do conector" "$(env_get HOST_MCP | grep -v exemplo || echo "mcp.$(env_get HOST_CRM | sed 's/^crm\.//')")"
   env_set HOST_MCP "$host"; checar_dns "$host"
   [ "$DRY" = 1 ] && { deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"; return; }
@@ -422,7 +423,7 @@ passo_jornadas() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" mem
   cabecalho "Extra · Jornadas executando (Evo Flow com Kafka e Temporal)"
   info "A tela de Jornadas já vem no CRM; este upgrade faz as Jornadas RODAREM (gatilho, espera, mensagem, etiqueta)."
-  info "Consome cerca de 700 MB a mais de memória. Recomendado: VPS com 8 GB ou mais."
+  info "Consome cerca de 1 GB a mais de memória (Jornadas e Campanhas). Recomendado: VPS com 8 GB ou mais."
   mem=$(awk '/MemTotal/{print int($2/1024/1024+0.5)}' /proc/meminfo)
   [ "${mem:-0}" -ge 8 ] || { aviso "esta VPS tem ${mem} GB de RAM"; confirmar "Instalar mesmo assim?" || return 0; }
   mesclar_env "$D/env.example"; mesclar_env "$D/images.env"
@@ -438,6 +439,8 @@ passo_jornadas() {
     env_set EVOFLOW_TEMPORAL_ADDRESS localhost:7233; env_set EVOFLOW_KAFKA_BROKERS localhost:9092
     erro "não consegui atualizar a stack evocrm; endereços revertidos no .env"; return 1
   fi
+  env_set MCP_JORNADAS_ENABLED true
+  stack_existe evocrm_mcp && deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"   # conector ganha Jornadas, Segmentos e Campanhas
   echo "Jornadas: ligadas (stack evoflow_jornadas). Teste: crie uma Jornada com gatilho de etiqueta e aplique a etiqueta num contato." >> "$RESUMO"
   ok "Jornadas ligadas"
 }
