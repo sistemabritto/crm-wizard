@@ -12,6 +12,7 @@
 #       britto-wizard fechar       fecha o cadastro público do CRM
 #       britto-wizard mcp          instala/atualiza o conector MCP
 #       britto-wizard docuseal     instala a assinatura eletrônica
+#       britto-wizard jornadas     liga a execução das Jornadas (Kafka + Temporal + worker; 8 GB+ de RAM)
 #       britto-wizard resumo       mostra o resumo da instalação
 #
 # Variáveis úteis: BRITTO_DRY_RUN=1 (só valida e renderiza, não instala nada)
@@ -388,6 +389,7 @@ aplicar_template() {
 
 fechar_cadastro() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}"
+  mesclar_env "$D/env.example"; mesclar_env "$D/images.env"   # instalações antigas ganham as chaves novas
   env_set ENABLE_ACCOUNT_SIGNUP false; env_set SIGNUP_ALLOW_RANGE 255.255.255.255/32
   deploy_portainer evocrm "$D/stacks/evocrm.yaml" && ok "cadastro público fechado (só convites a partir de agora)"
 }
@@ -414,6 +416,30 @@ passo_mcp() {
     echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
     echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO"
   ok "conector instalado; senha e comandos em $RESUMO"
+}
+
+passo_jornadas() {
+  local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" mem
+  cabecalho "Extra · Jornadas executando (Evo Flow com Kafka e Temporal)"
+  info "A tela de Jornadas já vem no CRM; este upgrade faz as Jornadas RODAREM (gatilho, espera, mensagem, etiqueta)."
+  info "Consome cerca de 700 MB a mais de memória. Recomendado: VPS com 8 GB ou mais."
+  mem=$(awk '/MemTotal/{print int($2/1024/1024+0.5)}' /proc/meminfo)
+  [ "${mem:-0}" -ge 8 ] || { aviso "esta VPS tem ${mem} GB de RAM"; confirmar "Instalar mesmo assim?" || return 0; }
+  mesclar_env "$D/env.example"; mesclar_env "$D/images.env"
+  if [ "$DRY" = 1 ]; then deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml"; return; fi
+  volumes_de "$D/stacks/evoflow-jornadas.yaml"
+  deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml" || { erro "stack evoflow_jornadas não subiu; CRM intocado"; return 1; }
+  esperar "Temporal pronto" 300 sh -c 'docker service logs evoflow_jornadas_temporal 2>&1 | grep -q "Search attributes have been added"' \
+    || { erro "Temporal não ficou pronto; CRM intocado (veja: docker service logs evoflow_jornadas_temporal)"; return 1; }
+  # Só agora o CRM passa a apontar para Kafka e Temporal; se o deploy falhar, volta para localhost.
+  env_set EVOFLOW_TEMPORAL_ADDRESS evoflow_jornadas_temporal:7233
+  env_set EVOFLOW_KAFKA_BROKERS evoflow_jornadas_kafka:9092
+  if ! deploy_portainer evocrm "$D/stacks/evocrm.yaml"; then
+    env_set EVOFLOW_TEMPORAL_ADDRESS localhost:7233; env_set EVOFLOW_KAFKA_BROKERS localhost:9092
+    erro "não consegui atualizar a stack evocrm; endereços revertidos no .env"; return 1
+  fi
+  echo "Jornadas: ligadas (stack evoflow_jornadas). Teste: crie uma Jornada com gatilho de etiqueta e aplique a etiqueta num contato." >> "$RESUMO"
+  ok "Jornadas ligadas"
 }
 
 passo_docuseal() {
@@ -455,6 +481,7 @@ case "${1:-}" in
   fechar)   fechar_cadastro ;;
   mcp)      IP=$(ip_publico); passo_mcp ;;
   docuseal) IP=$(ip_publico); passo_docuseal ;;
+  jornadas) passo_jornadas ;;
   ""|instalar)
     preparar_servidor
     passo_portainer
@@ -463,6 +490,7 @@ case "${1:-}" in
     cabecalho "Extras"
     confirmar "Instalar o conector MCP (Claude, ChatGPT/Codex)?" && passo_mcp
     confirmar "Instalar a assinatura eletrônica (DocuSeal)?" && passo_docuseal
+    confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?" && passo_jornadas
     final ;;
-  *) sed -n '9,19p' "$0" ;;
+  *) sed -n '9,20p' "$0" ;;
 esac
