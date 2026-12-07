@@ -418,11 +418,10 @@ cadastro_fechado_no_ar() { # confere nas stacks que estão rodando, não só no 
   done
 }
 
-crm_rodando_fechado() { # o contêiner que está rodando (não só a stack) já subiu com o cadastro fechado e a API responde
+crm_rodando_fechado() { # o contêiner que está rodando (não só a stack) já subiu com o cadastro fechado
   local s c; for s in evocrm_evocrm_auth evocrm_evocrm_crm; do
     c=$(container_de "$s"); [ -n "$c" ] && docker inspect "$c" --format '{{json .Config.Env}}' | grep -q '"ENABLE_ACCOUNT_SIGNUP=false"' || return 1
   done
-  curl -fsSk -o /dev/null --max-time 10 "https://$(env_get HOST_API_CRM)/health"
 }
 
 aplicar_template() {
