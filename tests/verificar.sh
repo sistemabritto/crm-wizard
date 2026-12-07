@@ -12,7 +12,11 @@ for i in $(seq 1 120); do
   [ -z "$fora" ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && break; sleep 10
 done
 echo "== serviços"; docker service ls --format '{{.Replicas}} {{.Name}}' | sort -k2
-fora=$(docker service ls --format '{{.Replicas}} {{.Name}}' | awk '{split($1,a,"/"); if (a[1]!=a[2]) print $2}')
+for i in $(seq 1 12); do   # um serviço reiniciando na hora da conferência ganha até 2 min
+  fora=$(docker service ls --format '{{.Replicas}} {{.Name}}' | awk '{split($1,a,"/"); if (a[1]!=a[2]) print $2}')
+  [ -z "$fora" ] && break; sleep 10
+done
+for s in $fora; do echo "   histórico de $s:"; docker service ps "$s" --no-trunc --format '     {{.Name}} {{.DesiredState}} {{.CurrentState}} {{.Error}}' | head -5; done
 checa "todos os serviços com réplicas completas (${fora:-nenhum fora})" '[ -z "$fora" ]'
 
 echo "== endereços"

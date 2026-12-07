@@ -67,7 +67,8 @@ jobs:
         if: always()
         run: |
           sudo docker service ls || true
-          for s in $(sudo docker service ls --format '{{.Name}}'); do echo "== $s"; sudo docker service ps "$s" --no-trunc --format '{{.CurrentState}} {{.Error}}' | head -3; done
+          for s in $(sudo docker service ls --format '{{.Name}}'); do echo "== $s"; sudo docker service ps "$s" --no-trunc --format '{{.DesiredState}} {{.CurrentState}} {{.Error}}' | head -4; done
+          sudo docker events --since 90m --until 0s --filter type=service --filter service=evocrm_mcp_mcp --format '{{.Time}} {{.Action}} {{json .Actor.Attributes}}' 2>/dev/null | cut -c1-300 | tail -15 || true
           for s in traefik_portainer traefik_agent; do echo "== log $s"; sudo docker service logs --tail 40 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|setup_token' | cut -c1-300; done
           sudo python3 /opt/britto/wizard/lib/portainer.py ping 2>&1 | cut -c1-300 || true
           for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
