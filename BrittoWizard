@@ -124,7 +124,9 @@ esperar() { # esperar "descrição" segundos comando...
     if "$@" >/dev/null 2>&1; then echo -e "\r  ${verde}✔${reset} $desc            "; return 0; fi
     echo -n "."; sleep 5
   done
-  echo; erro "$desc: tempo esgotado"; return 1
+  echo; erro "$desc: tempo esgotado"
+  { echo "== $desc: última tentativa"; "$@"; } >>"$BASE/wizard.log" 2>&1   # o motivo fica no log
+  return 1
 }
 
 portainer() { python3 "$WIZ_DIR/lib/portainer.py" "$@"; }
