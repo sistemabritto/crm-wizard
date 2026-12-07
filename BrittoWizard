@@ -226,7 +226,12 @@ passo_portainer() {
   esperar "Portainer com HTTPS em https://$host (o certificado pode levar 1 a 3 min)" 600 portainer wait "$host" || morrer "Portainer não respondeu."
   local setup_token; setup_token=$(docker service logs traefik_portainer 2>&1 | grep -oE 'setup_token=[A-Za-z0-9_-]+' | tail -1 | cut -d= -f2)
   PORTAINER_SETUP_TOKEN="$setup_token" executar "admin do Portainer" portainer init "$host" "$user" "$pass" || morrer "não consegui criar o admin do Portainer"
-  esperar "Portainer conectado ao Swarm" 180 portainer ping || morrer "o Portainer não enxergou o Swarm"
+  # Na 1ª subida o Portainer pode nascer antes do agente e ficar sem o ambiente do Swarm: reinicia uma vez e espera de novo.
+  esperar "Portainer conectado ao Swarm" 180 portainer ping || {
+    aviso "reiniciando o Portainer uma vez para ele achar o agente"
+    docker service update --force traefik_portainer >>"$BASE/wizard.log" 2>&1
+    esperar "Portainer conectado ao Swarm" 300 portainer ping
+  } || morrer "o Portainer não enxergou o Swarm (detalhes em $BASE/wizard.log)"
   { echo "Portainer: https://$host"; echo "  usuário: $user"; echo "  senha:   $pass"; echo; } >> "$RESUMO"; chmod 600 "$RESUMO"
   ok "Credenciais do Portainer guardadas em $RESUMO"
 }
@@ -431,7 +436,9 @@ passo_mcp() {
   fi
   # Tudo o que pode falhar antes de mexer no conector que está no ar: token do admin e hash da senha nova.
   printf 'u = User.where.not(type: %%w[AgentBot]).order(:created_at).first\nputs u&.access_token&.token\n' > "$BASE/.t.rb"
-  tok=$(rails_runner "$BASE/.t.rb" | tail -1); rm -f "$BASE/.t.rb"
+  local i; for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
+    tok=$(rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1); [ ${#tok} -ge 16 ] && break; sleep 15
+  done; rm -f "$BASE/.t.rb"
   [ ${#tok} -ge 16 ] || { erro "não consegui ler o token de acesso do administrador no CRM (crie a conta e rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
