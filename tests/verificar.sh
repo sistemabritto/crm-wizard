@@ -9,7 +9,8 @@ code() { curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
 echo "== aguardando estabilizar (até 20 min)"
 for i in $(seq 1 120); do
   fora=$(docker service ls --format '{{.Replicas}} {{.Name}}' | awk '{split($1,a,"/"); if (a[1]!=a[2]) print $2}')
-  [ -z "$fora" ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && break; sleep 10
+  trocando=$(docker service inspect $(docker service ls -q) --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -c updating)   # deploy ainda trocando contêiner
+  [ -z "$fora" ] && [ "$trocando" = 0 ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && break; sleep 10
 done
 echo "== serviços"; docker service ls --format '{{.Replicas}} {{.Name}}' | sort -k2
 for i in $(seq 1 12); do   # um serviço reiniciando na hora da conferência ganha até 2 min
@@ -46,7 +47,6 @@ unset TOK
 checa "cadastro público FECHADO (register = 403)" '[ "$(code -X POST -H "Content-Type: application/json" -d "{}" https://api-crm.teste.local/api/v1/auth/register)" = 403 ]'
 
 echo "== dados do CRM"
-C=$(docker ps -q -f name=^evocrm_evocrm_crm\\. | head -1)
 cat > /tmp/v.rb <<'RB'
 P = ['Comercial', 'Pós-venda']
 L = %w[chip-prospeccao chip-comercial chip-pos-venda lead-quente lead-morno lead-frio aguardando-retorno bot-pausado prioridade-humano equipe opt-out origem-meta origem-google origem-site origem-instagram origem-indicacao]
@@ -64,8 +64,14 @@ puts({ usuarios: User.where("type IS NULL OR type <> 'AgentBot'").count, pipelin
        rastreamento: defined?(Tracking::Config).present?,
        cadastro: ENV['ENABLE_ACCOUNT_SIGNUP'] }.to_json)
 RB
-docker cp /tmp/v.rb "$C:/tmp/v.rb" >/dev/null
-J=$(docker exec "$C" bundle exec rails runner /tmp/v.rb 2>/dev/null | tail -1); echo "$J"
+J=""   # o CRM pode estar trocando de contêiner (deploy recente): procura o atual a cada tentativa, até 5 min
+for i in $(seq 1 15); do
+  C=$(docker ps -q -f name=^evocrm_evocrm_crm\\. | head -1)
+  [ -n "$C" ] && docker cp /tmp/v.rb "$C:/tmp/v.rb" >/dev/null 2>&1 && J=$(docker exec "$C" bundle exec rails runner /tmp/v.rb 2>/tmp/v.err | tail -1)
+  [[ "$J" == "{"* ]] && break
+  echo "   tentativa $i sem resposta do CRM: $(tail -1 /tmp/v.err 2>/dev/null | cut -c1-200)"; J=""; sleep 20
+done
+echo "$J"
 echo "$J" > /tmp/britto-dados.json
 v() { python3 -c "import json,sys;print(json.loads(sys.argv[1]).get(sys.argv[2]))" "$J" "$1"; }
 checa "admin criado pelo wizard (>=1 usuário)" '[ "$(v usuarios)" -ge 1 ]'

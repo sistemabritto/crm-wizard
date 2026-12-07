@@ -450,17 +450,39 @@ retomar_crm() { # CRM já existe: confere e completa o que uma execução anteri
   [ "$DRY" = 1 ] && return
   esperar "API do CRM em https://$(env_get HOST_API_CRM)" 900 curl -fsSk -o /dev/null "https://$(env_get HOST_API_CRM)/health" \
     || morrer "a API do CRM não respondeu (veja: docker service logs evocrm_evocrm_crm)"
-  papel_do_dono || morrer "o administrador está sem permissões; rode o wizard de novo"   # instalações antigas ganham o papel
+  # Parou antes da primeira conta? papel_do_dono falha (ninguém no login) e a retomada cai em primeira_conta, que cria a conta.
   # Confere o que está no ar (stack e banco), não só o .env: uma execução interrompida pode ter gravado antes de aplicar.
-  if cadastro_fechado_no_ar && whatsapp_no_crm; then
+  if papel_do_dono && cadastro_fechado_no_ar && whatsapp_no_crm; then   # instalações antigas ganham o papel
     ok "CRM já instalado, com WhatsApp configurado e cadastro público fechado"
   else
-    aviso "a instalação anterior não terminou (WhatsApp ou fechamento do cadastro): retomando a partir da primeira conta"
+    aviso "a instalação anterior não terminou (conta, WhatsApp ou fechamento do cadastro): retomando a partir da primeira conta"
     primeira_conta
   fi
 }
 
 ## ------------------------------------------------------------- extras opcionais
+token_mcp() { # token_mcp criar|existente: imprime o token "Conector MCP" do dono, sempre com todas as permissões em dia
+  # O token de API mora no serviço de login (evo-auth). "criar" cria se não houver; "existente" imprime sem-token.
+  # Rodar de novo devolve o mesmo token. As ferramentas do conector é que limitam o uso.
+  local i r f="$BASE/.t.rb"
+  cat > "$f" <<'RB'
+u = User.order(:created_at).first
+abort('nenhum usuário no serviço de login') unless u
+escopos = ((ResourceActionsConfig.all_permission_keys rescue nil) || Array(u.all_permissions)).map(&:to_s).uniq
+abort('lista de permissões vazia') if escopos.empty?
+t = u.access_tokens.find_by(name: 'Conector MCP')
+t ||= u.access_tokens.create!(name: 'Conector MCP', scopes: escopos.join(',')) if ENV['B_CRIAR'] == '1'
+t.update!(scopes: escopos.join(',')) if t && t.scopes.to_s.split(',').map(&:strip).sort != escopos.sort
+puts(t ? t.token : 'sem-token')
+RB
+  for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
+    if r=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$f" "B_CRIAR=$([ "$1" = criar ] && echo 1 || echo 0)" 2>/dev/null | tail -1) \
+       && [[ "$r" = sem-token || "$r" =~ ^[A-Za-z0-9_-]{16,}$ ]]; then rm -f "$f"; printf '%s' "$r"; return 0; fi
+    sleep 15
+  done
+  rm -f "$f"; return 1
+}
+
 passo_mcp() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" host pass hash tok
   cabecalho "Conector MCP (Claude, ChatGPT/Codex)"
@@ -471,26 +493,15 @@ passo_mcp() {
   volumes_de "$D/stacks/evocrm-mcp.yaml"
   if docker secret inspect britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 && [ "${1:-}" != --nova-senha ]; then
     # Rodar de novo não troca a senha: só reaplica a stack (a versão vem do IMG_MCP do .env; "atualizar" troca a versão).
+    tok=$(token_mcp existente) || { erro "não consegui conferir as permissões do token do conector (detalhes em $BASE/wizard.log; rode: britto-wizard mcp)"; return 1; }
+    if [ "$tok" = sem-token ]; then aviso "este conector usa um token antigo; se o CRM recusar (403), rode: britto-wizard mcp --nova-senha"
+    else ok "token do conector com todas as permissões"; fi
     deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "o conector não subiu (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
     ok "conector no ar; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
     return 0
   fi
   # Tudo o que pode falhar antes de mexer no conector que está no ar: token do admin e hash da senha nova.
-  # O token de API mora no serviço de login (evo-auth): reaproveita o "Conector MCP" do 1º usuário (o dono) ou cria
-  # um com as permissões dele. Rodar de novo devolve o mesmo token.
-  cat > "$BASE/.t.rb" <<'RB'
-u = User.order(:created_at).first
-# o dono da instalação: o token do conector leva todas as permissões (as ferramentas do conector limitam o uso)
-escopos = (ResourceActionsConfig.all_permission_keys rescue Array(u&.all_permissions)).join(',')
-t = u && u.access_tokens.find_by(name: 'Conector MCP')
-t ||= u && u.access_tokens.create!(name: 'Conector MCP', scopes: escopos)
-t.update!(scopes: escopos) if t && !t.has_scope?('contacts.read')
-puts t&.token
-RB
-  local i; for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
-    if tok=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1) && [[ "$tok" =~ ^[A-Za-z0-9_-]{16,}$ ]]; then break; fi
-    tok=""; sleep 15
-  done; rm -f "$BASE/.t.rb"
+  tok=$(token_mcp criar) || tok=""
   [ ${#tok} -ge 16 ] || { erro "não consegui obter o token de API do administrador no serviço de login (detalhes em $BASE/wizard.log; rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
   [ ${#pass} -ge 16 ] || { erro "não consegui gerar a senha do conector"; return 1; }
@@ -535,17 +546,19 @@ passo_jornadas() {
   deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml" || { erro "stack evoflow_jornadas não subiu; CRM intocado"; return 1; }
   esperar "Temporal pronto" 300 sh -c 'docker service logs evoflow_jornadas_temporal 2>&1 | grep -q "Search attributes have been added"' \
     || { erro "Temporal não ficou pronto; CRM intocado (veja: docker service logs evoflow_jornadas_temporal)"; return 1; }
-  # Só agora o CRM passa a apontar para Kafka e Temporal; se o deploy falhar, volta para localhost.
-  local temporal_antes kafka_antes; temporal_antes=$(env_get EVOFLOW_TEMPORAL_ADDRESS); kafka_antes=$(env_get EVOFLOW_KAFKA_BROKERS)
+  # Só agora o CRM passa a apontar para Kafka e Temporal; se o deploy falhar, o .env volta exatamente ao que era.
+  local env_antes; env_antes=$(mktemp "$BASE/.env-jornadas.XXXXXX") && cat "$ENVF" > "$env_antes" || { rm -f "$env_antes"; erro "não consegui guardar o .env; CRM intocado"; return 1; }
   if ! { env_set EVOFLOW_TEMPORAL_ADDRESS evoflow_jornadas_temporal:7233 && env_set EVOFLOW_KAFKA_BROKERS evoflow_jornadas_kafka:9092 \
          && deploy_portainer evocrm "$D/stacks/evocrm.yaml"; }; then
-    if env_set EVOFLOW_TEMPORAL_ADDRESS "${temporal_antes:-localhost:7233}" && env_set EVOFLOW_KAFKA_BROKERS "${kafka_antes:-localhost:9092}"; then
+    if cat "$env_antes" > "$ENVF" && cmp -s "$env_antes" "$ENVF"; then
+      rm -f "$env_antes"
       erro "não consegui atualizar a stack evocrm; o .env voltou aos endereços anteriores"
     else
-      erro "não consegui atualizar a stack evocrm NEM voltar o .env: confira EVOFLOW_TEMPORAL_ADDRESS e EVOFLOW_KAFKA_BROKERS em $ENVF antes de rodar de novo"
+      erro "não consegui atualizar a stack evocrm NEM voltar o .env: copie $env_antes por cima de $ENVF antes de rodar de novo"
     fi
     return 1
   fi
+  rm -f "$env_antes"
   env_set MCP_JORNADAS_ENABLED true || { erro "Jornadas ligadas no CRM, mas não consegui marcar no .env"; return 1; }
   if stack_existe evocrm_mcp; then   # conector ganha Jornadas, Segmentos e Campanhas
     deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "Jornadas ligadas, mas o conector não atualizou; rode: britto-wizard mcp"; return 1; }
