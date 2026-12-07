@@ -17,14 +17,19 @@ checa "todos os serviços com réplicas completas (${fora:-nenhum fora})" '[ -z 
 
 echo "== endereços"
 checa "API do CRM /health = 200" '[ "$(code https://api-crm.teste.local/health)" = 200 ]'
-checa "painel do CRM = 200" '[ "$(code https://crm.teste.local/)" = 200 ]'
+P=$(code https://crm.teste.local/)
+checa "painel do CRM = 200 (veio $P)" '[ "$P" = 200 ]'
 checa "Portainer = 200" '[ "$(code https://portainer.teste.local/)" = 200 ]'
 checa "Evolution Go /server/ok = 200" '[ "$(code https://whatsapp.teste.local/server/ok)" = 200 ]'
 checa "conector MCP responde e exige login (401/403)" '[[ "$(code -X POST https://mcp.teste.local/mcp)" =~ ^40[13]$ ]]'
 checa "DocuSeal no ar (200/302)" '[[ "$(code https://assinatura.teste.local/)" =~ ^(200|302)$ ]]'
-M=$(docker ps -q -f name=^evocrm_mcp_mcp\\. | head -1)
-TOK=$( [ -n "$M" ] && docker exec "$M" cat /run/secrets/britto_mcp_crm_token 2>/dev/null )
-checa "token do conector autentica na API do CRM (contatos = 200)" '[ "$(code -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts)" = 200 ]'
+# o token do conector mora no serviço de login; a imagem do conector não tem shell para ler o segredo
+A=$(docker ps -q -f name=^evocrm_evocrm_auth\\. | head -1)
+echo "puts AccessToken.find_by(name: 'Conector MCP')&.token" > /tmp/t.rb
+docker cp /tmp/t.rb "$A:/tmp/t.rb" >/dev/null 2>&1; rm -f /tmp/t.rb
+TOK=$(docker exec "$A" bundle exec rails runner /tmp/t.rb 2>/dev/null | tail -1)
+R=$(code -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts)
+checa "token do conector (${#TOK} caracteres) autentica na API do CRM (contatos = 200, veio $R)" '[ "$R" = 200 ]'
 unset TOK
 checa "cadastro público FECHADO (register = 403)" '[ "$(code -X POST -H "Content-Type: application/json" -d "{}" https://api-crm.teste.local/api/v1/auth/register)" = 403 ]'
 
@@ -34,7 +39,7 @@ cat > /tmp/v.rb <<'RB'
 P = ['Comercial', 'Pós-venda']
 L = %w[chip-prospeccao chip-comercial chip-pos-venda lead-quente lead-morno lead-frio aguardando-retorno bot-pausado prioridade-humano equipe opt-out origem-meta origem-google origem-site origem-instagram origem-indicacao]
 A = %w[servico_interesse prazo_necessidade decisor temperatura ultima_compra intervalo_recompra_dias optin_em nao_contatar]
-puts({ usuarios: User.where.not(type: 'AgentBot').count, pipelines: Pipeline.where(name: P).count,
+puts({ usuarios: User.where("type IS NULL OR type <> 'AgentBot'").count, pipelines: Pipeline.where(name: P).count,
        pipelines_total: Pipeline.count,
        etapas: PipelineStage.joins(:pipeline).where(pipelines: { name: P }).count, etiquetas: Label.where(title: L).count,
        etiquetas_total: Label.count,
