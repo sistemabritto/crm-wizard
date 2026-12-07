@@ -23,17 +23,16 @@ checa "Portainer = 200" '[ "$(code https://portainer.teste.local/)" = 200 ]'
 checa "Evolution Go /server/ok = 200" '[ "$(code https://whatsapp.teste.local/server/ok)" = 200 ]'
 checa "conector MCP responde e exige login (401/403)" '[[ "$(code -X POST https://mcp.teste.local/mcp)" =~ ^40[13]$ ]]'
 checa "DocuSeal no ar (200/302)" '[[ "$(code https://assinatura.teste.local/)" =~ ^(200|302)$ ]]'
-# o token do conector mora no serviço de login; a imagem do conector não tem shell para ler o segredo
+# o token que vale é o segredo montado no conector (a imagem não tem shell, mas tem node)
+M=$(docker ps -q -f name=^evocrm_mcp_mcp\\. | head -1)
 A=$(docker ps -q -f name=^evocrm_evocrm_auth\\. | head -1)
-echo "puts AccessToken.find_by(name: 'Conector MCP')&.token" > /tmp/t.rb
-docker cp /tmp/t.rb "$A:/tmp/t.rb" >/dev/null 2>&1; rm -f /tmp/t.rb
-TOK=$(docker exec "$A" bundle exec rails runner /tmp/t.rb 2>/dev/null | tail -1)
+TOK=$( [ -n "$M" ] && docker exec "$M" node -e 'process.stdout.write(require("fs").readFileSync("/run/secrets/britto_mcp_crm_token","utf8"))' 2>/dev/null )
 R=$(code -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts)
 checa "token do conector (${#TOK} caracteres) autentica na API do CRM (contatos = 200, veio $R)" '[ "$R" = 200 ]'
 if [ "$R" != 200 ]; then   # diagnóstico sem expor o token
   echo "   resposta: $(curl -sk --max-time 20 -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts | head -c 400)"
   echo "t=AccessToken.find_by(name: 'Conector MCP'); u=t&.owner; puts({escopos: t&.scopes.to_s.split(',').size, contacts_read: t&.has_scope?('contacts.read'), dono_tipo: t&.owner_type, papeis: (u.respond_to?(:user_roles) ? u.user_roles.map { |r| r.role&.key } : '-'), usuarios: User.count, chaves: (ResourceActionsConfig.all_permission_keys.size rescue 'erro')}.to_json)" > /tmp/d.rb
-  docker cp /tmp/d.rb "$A:/tmp/d.rb" >/dev/null 2>&1; rm -f /tmp/d.rb
+  docker cp /tmp/d.rb "$A:/tmp/d.rb" >/dev/null 2>&1 || echo "   (não consegui copiar o diagnóstico para o serviço de login)"; rm -f /tmp/d.rb
   echo "   no login: $(docker exec "$A" bundle exec rails runner /tmp/d.rb 2>&1 | tail -1 | head -c 400)"
   echo "   log do CRM: $(docker service logs --tail 300 evocrm_evocrm_crm 2>&1 | grep -iE 'contacts|forbidden|403|permission' | grep -viE 'token|secret|password' | tail -5 | cut -c1-250)"
 fi

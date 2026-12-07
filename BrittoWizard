@@ -536,10 +536,15 @@ passo_jornadas() {
   esperar "Temporal pronto" 300 sh -c 'docker service logs evoflow_jornadas_temporal 2>&1 | grep -q "Search attributes have been added"' \
     || { erro "Temporal não ficou pronto; CRM intocado (veja: docker service logs evoflow_jornadas_temporal)"; return 1; }
   # Só agora o CRM passa a apontar para Kafka e Temporal; se o deploy falhar, volta para localhost.
+  local temporal_antes kafka_antes; temporal_antes=$(env_get EVOFLOW_TEMPORAL_ADDRESS); kafka_antes=$(env_get EVOFLOW_KAFKA_BROKERS)
   if ! { env_set EVOFLOW_TEMPORAL_ADDRESS evoflow_jornadas_temporal:7233 && env_set EVOFLOW_KAFKA_BROKERS evoflow_jornadas_kafka:9092 \
          && deploy_portainer evocrm "$D/stacks/evocrm.yaml"; }; then
-    env_set EVOFLOW_TEMPORAL_ADDRESS localhost:7233; env_set EVOFLOW_KAFKA_BROKERS localhost:9092
-    erro "não consegui atualizar a stack evocrm; endereços revertidos no .env"; return 1
+    if env_set EVOFLOW_TEMPORAL_ADDRESS "${temporal_antes:-localhost:7233}" && env_set EVOFLOW_KAFKA_BROKERS "${kafka_antes:-localhost:9092}"; then
+      erro "não consegui atualizar a stack evocrm; o .env voltou aos endereços anteriores"
+    else
+      erro "não consegui atualizar a stack evocrm NEM voltar o .env: confira EVOFLOW_TEMPORAL_ADDRESS e EVOFLOW_KAFKA_BROKERS em $ENVF antes de rodar de novo"
+    fi
+    return 1
   fi
   env_set MCP_JORNADAS_ENABLED true || { erro "Jornadas ligadas no CRM, mas não consegui marcar no .env"; return 1; }
   if stack_existe evocrm_mcp; then   # conector ganha Jornadas, Segmentos e Campanhas
