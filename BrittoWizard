@@ -467,7 +467,8 @@ t ||= u && u.access_tokens.create!(name: 'Conector MCP', scopes: Array(u.all_per
 puts t&.token
 RB
   local i; for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
-    tok=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1); [ ${#tok} -ge 16 ] && break; sleep 15
+    if tok=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1) && [[ "$tok" =~ ^[A-Za-z0-9_-]{16,}$ ]]; then break; fi
+    tok=""; sleep 15
   done; rm -f "$BASE/.t.rb"
   [ ${#tok} -ge 16 ] || { erro "não consegui obter o token de API do administrador no serviço de login (detalhes em $BASE/wizard.log; rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
@@ -475,10 +476,14 @@ RB
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
     && [ -n "$hash" ] || { erro "não consegui gerar a senha do conector"; return 1; }
   # A senha vai para o resumo ANTES de trocar os segredos: se algo falhar depois, ela não se perde.
-  { echo "Conector MCP: https://$host/mcp  ($(date "+%d/%m/%Y %H:%M"); vale a senha mais recente deste resumo)"; echo "  senha do conector: $pass"
-    echo "  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp"
-    echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
-    echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO" \
+  local txt
+  txt="Conector MCP: https://$host/mcp  ($(date "+%d/%m/%Y %H:%M"); vale a senha mais recente deste resumo)
+  senha do conector: $pass
+  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp
+  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp
+  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)
+"
+  printf '%s\n' "$txt" >> "$RESUMO" && grep -qF "  senha do conector: $pass" "$RESUMO" \
     || { erro "não consegui gravar a senha nova em $RESUMO; nada foi trocado"; return 1; }
   # Docker não troca segredo em uso: tira o conector, troca os segredos e sobe de novo.
   if stack_existe evocrm_mcp; then
@@ -510,13 +515,12 @@ passo_jornadas() {
   esperar "Temporal pronto" 300 sh -c 'docker service logs evoflow_jornadas_temporal 2>&1 | grep -q "Search attributes have been added"' \
     || { erro "Temporal não ficou pronto; CRM intocado (veja: docker service logs evoflow_jornadas_temporal)"; return 1; }
   # Só agora o CRM passa a apontar para Kafka e Temporal; se o deploy falhar, volta para localhost.
-  env_set EVOFLOW_TEMPORAL_ADDRESS evoflow_jornadas_temporal:7233
-  env_set EVOFLOW_KAFKA_BROKERS evoflow_jornadas_kafka:9092
-  if ! deploy_portainer evocrm "$D/stacks/evocrm.yaml"; then
+  if ! { env_set EVOFLOW_TEMPORAL_ADDRESS evoflow_jornadas_temporal:7233 && env_set EVOFLOW_KAFKA_BROKERS evoflow_jornadas_kafka:9092 \
+         && deploy_portainer evocrm "$D/stacks/evocrm.yaml"; }; then
     env_set EVOFLOW_TEMPORAL_ADDRESS localhost:7233; env_set EVOFLOW_KAFKA_BROKERS localhost:9092
     erro "não consegui atualizar a stack evocrm; endereços revertidos no .env"; return 1
   fi
-  env_set MCP_JORNADAS_ENABLED true
+  env_set MCP_JORNADAS_ENABLED true || { erro "Jornadas ligadas no CRM, mas não consegui marcar no .env"; return 1; }
   if stack_existe evocrm_mcp; then   # conector ganha Jornadas, Segmentos e Campanhas
     deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "Jornadas ligadas, mas o conector não atualizou; rode: britto-wizard mcp"; return 1; }
   fi
