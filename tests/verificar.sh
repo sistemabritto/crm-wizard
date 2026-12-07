@@ -22,6 +22,10 @@ checa "Portainer = 200" '[ "$(code https://portainer.teste.local/)" = 200 ]'
 checa "Evolution Go /server/ok = 200" '[ "$(code https://whatsapp.teste.local/server/ok)" = 200 ]'
 checa "conector MCP responde e exige login (401/403)" '[[ "$(code -X POST https://mcp.teste.local/mcp)" =~ ^40[13]$ ]]'
 checa "DocuSeal no ar (200/302)" '[[ "$(code https://assinatura.teste.local/)" =~ ^(200|302)$ ]]'
+M=$(docker ps -q -f name=^evocrm_mcp_mcp\\. | head -1)
+TOK=$( [ -n "$M" ] && docker exec "$M" cat /run/secrets/britto_mcp_crm_token 2>/dev/null )
+checa "token do conector autentica na API do CRM (contatos = 200)" '[ "$(code -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts)" = 200 ]'
+unset TOK
 checa "cadastro público FECHADO (register = 403)" '[ "$(code -X POST -H "Content-Type: application/json" -d "{}" https://api-crm.teste.local/api/v1/auth/register)" = 403 ]'
 
 echo "== dados do CRM"

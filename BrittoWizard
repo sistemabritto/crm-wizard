@@ -147,10 +147,10 @@ volumes_de() { # cria os volumes external declarados num YAML
   done
 }
 
-rails_runner() { # rails_runner arquivo.rb [VAR=valor...]  (roda dentro do CRM; devolve o status do Ruby)
-  local f=$1 c envs=() rc; shift
-  c=$(container_de evocrm_evocrm_crm) || true
-  [ -n "$c" ] || { erro "container do CRM não encontrado"; return 1; }
+rails_runner() { # rails_runner arquivo.rb [VAR=valor...]  (roda no CRM, ou no serviço de RR_SERVICO; devolve o status do Ruby)
+  local f=$1 c envs=() rc svc=${RR_SERVICO:-evocrm_evocrm_crm}; shift
+  c=$(container_de "$svc") || true
+  [ -n "$c" ] || { erro "container de $svc não encontrado"; return 1; }
   for e in "$@"; do envs+=(-e "$e"); done
   docker cp "$f" "$c:/tmp/britto.rb" >/dev/null || return 1
   docker exec "${envs[@]}" "$c" bundle exec rails runner /tmp/britto.rb 2>>"$BASE/wizard.log" | grep -vE " (INFO|WARN|DEBUG) "
@@ -455,11 +455,18 @@ passo_mcp() {
     return 0
   fi
   # Tudo o que pode falhar antes de mexer no conector que está no ar: token do admin e hash da senha nova.
-  printf 'u = User.where.not(type: %%w[AgentBot]).order(:created_at).first\nputs u&.access_token&.token\n' > "$BASE/.t.rb"
+  # O token de API mora no serviço de login (evo-auth): reaproveita o "Conector MCP" do 1º usuário (o dono) ou cria
+  # um com as permissões dele. Rodar de novo devolve o mesmo token.
+  cat > "$BASE/.t.rb" <<'RB'
+u = User.order(:created_at).first
+t = u && u.access_tokens.find_by(name: 'Conector MCP')
+t ||= u && u.access_tokens.create!(name: 'Conector MCP', scopes: Array(u.all_permissions).join(','))
+puts t&.token
+RB
   local i; for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
-    tok=$(rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1); [ ${#tok} -ge 16 ] && break; sleep 15
+    tok=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$BASE/.t.rb" 2>/dev/null | tail -1); [ ${#tok} -ge 16 ] && break; sleep 15
   done; rm -f "$BASE/.t.rb"
-  [ ${#tok} -ge 16 ] || { erro "não consegui ler o token de acesso do administrador no CRM (crie a conta e rode: britto-wizard mcp)"; return 1; }
+  [ ${#tok} -ge 16 ] || { erro "não consegui obter o token de API do administrador no serviço de login (detalhes em $BASE/wizard.log; rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
   [ ${#pass} -ge 16 ] || { erro "não consegui gerar a senha do conector"; return 1; }
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
