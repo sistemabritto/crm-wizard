@@ -355,7 +355,7 @@ primeira_conta() {
     echo -en "  ${amarelo}Senha (Enter = gerar uma forte)${reset}: "; read -rs senha; echo
     [ -n "$senha" ] || senha="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)Aa1!"
     cod=$(NOME="$nome" EMAIL="$email" SENHA="$senha" python3 -c 'import json,os;print(json.dumps({"name":os.environ["NOME"],"email":os.environ["EMAIL"],"password":os.environ["SENHA"],"password_confirmation":os.environ["SENHA"]}))' \
-      | curl -sk -o "$BASE/.reg.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @- "https://$(env_get HOST_API_CRM)/api/v1/auth/register")
+      | curl -sk --noproxy '*' --resolve "$(env_get HOST_API_CRM):443:127.0.0.1" -o "$BASE/.reg.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @- "https://$(env_get HOST_API_CRM)/api/v1/auth/register")
     if [[ "$cod" =~ ^20 ]]; then
       ok "conta $email criada"
       { echo "Administrador do CRM: $email"; echo "  senha: $senha"; echo; } >> "$RESUMO"
