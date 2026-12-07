@@ -47,10 +47,28 @@ def dados():
     return 'https://' + d['Dominio do portainer'].replace('https://', ''), d['Usuario'], d['Senha']
 
 
+def criar_endpoint(base, token):
+    """Cria o ambiente 'primary' apontando para o agente do Swarm. Na 1ª subida o Portainer pode nascer antes do agente
+    e não criar o ambiente do -H; aqui ele é criado pela API (mesmo efeito do -H tcp://tasks.agent:9001)."""
+    campos = {'Name': 'primary', 'EndpointCreationType': '2', 'URL': 'tcp://tasks.agent:9001', 'GroupID': '1',
+              'TLS': 'true', 'TLSSkipVerify': 'true', 'TLSSkipClientVerify': 'true'}
+    limite = 'britto' + os.urandom(8).hex()
+    corpo = ''.join(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in campos.items())
+    corpo = (corpo + f'--{limite}--\r\n').encode()
+    r = urllib.request.Request(base + '/api/endpoints', method='POST', data=corpo)
+    r.add_header('Content-Type', f'multipart/form-data; boundary={limite}')
+    r.add_header('Authorization', 'Bearer ' + token)
+    with urllib.request.urlopen(r, timeout=60, context=CTX) as resp:
+        resp.read()
+
+
 def login():
     base, user, pw = dados()
     token = req(base, 'POST', '/api/auth', {'username': user, 'password': pw})['jwt']
     endpoints = req(base, 'GET', '/api/endpoints', token=token)
+    if not endpoints:
+        criar_endpoint(base, token)
+        endpoints = req(base, 'GET', '/api/endpoints', token=token)
     ep = next((e for e in endpoints if e.get('Name') == 'primary'), endpoints[0] if endpoints else None)
     if not ep:
         sys.exit('Portainer sem endpoint (o agente ainda não subiu?)')
