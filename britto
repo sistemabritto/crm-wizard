@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Britto Wizard · comando de entrada (equivalente ao get.setuporion.sh do SetupOrion).
-#   bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/britto-wizard/main/britto)
+#   bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 # Atualiza o servidor, baixa (ou atualiza) o wizard em /opt/britto/wizard e inicia.
 set -euo pipefail
 REPO=${BRITTO_REPO:-https://github.com/sistemabritto/crm-wizard.git}
