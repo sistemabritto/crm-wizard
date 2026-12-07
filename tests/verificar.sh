@@ -30,7 +30,8 @@ checa "Evolution Go /server/ok = 200" '[ "$(code https://whatsapp.teste.local/se
 for i in 1 2 3; do MC=$(code -X POST https://mcp.teste.local/mcp); [[ "$MC" =~ ^40[13]$ ]] && break; sleep 10; done
 checa "conector MCP responde e exige login (401/403, veio $MC)" '[[ "$MC" =~ ^40[13]$ ]]'
 [[ "$MC" =~ ^40[13]$ ]] || docker service ps evocrm_mcp_mcp --no-trunc --format '   {{.CurrentState}} {{.Error}}' 2>/dev/null | head -3
-checa "DocuSeal no ar (200/302)" '[[ "$(code https://assinatura.teste.local/)" =~ ^(200|302)$ ]]'
+for i in $(seq 1 18); do DS=$(code https://assinatura.teste.local/); [[ "$DS" =~ ^(200|302)$ ]] && break; sleep 10; done   # 1ª subida: até 3 min
+checa "DocuSeal no ar (200/302, veio $DS)" '[[ "$DS" =~ ^(200|302)$ ]]'
 # o token que vale é o segredo montado no conector (a imagem não tem shell, mas tem node)
 M=$(docker ps -q -f name=^evocrm_mcp_mcp\\. | head -1)
 A=$(docker ps -q -f name=^evocrm_evocrm_auth\\. | head -1)

@@ -483,18 +483,20 @@ RB
   rm -f "$f"; return 1
 }
 
-conector_autentica() { # usa o token MONTADO no conector (o que vale de verdade) na API do CRM; imprime o código HTTP
+conector_autentica() { # o próprio conector chama a API do CRM pela rede interna, com o token montado; imprime o código HTTP
   local i c cod=000
-  for i in $(seq 1 12); do
+  for i in $(seq 1 12); do   # até 2 min; o token não sai do contêiner
     c=$(container_de evocrm_mcp_mcp)
     if [ -n "$c" ]; then
-      cod=$(docker exec "$c" node -e 'process.stdout.write("api_access_token: "+require("fs").readFileSync("/run/secrets/britto_mcp_crm_token","utf8").trim())' 2>/dev/null \
-        | curl -sk -o /dev/null -w '%{http_code}' --max-time 20 -H @- "https://$(env_get HOST_API_CRM)/api/v1/contacts")
+      cod=$(docker exec "$c" node -e '
+const t = require("fs").readFileSync(process.env.EVOCRM_API_TOKEN_FILE, "utf8").trim();
+fetch(process.env.EVOCRM_BASE_URL + "/api/v1/contacts", { headers: { api_access_token: t }, redirect: "manual", signal: AbortSignal.timeout(20000) })
+  .then((r) => { process.stdout.write(String(r.status)); process.exit(0); }, () => { process.stdout.write("000"); process.exit(0); });' 2>/dev/null)
       [ "$cod" = 200 ] && break
     fi
     sleep 10
   done
-  printf '%s' "$cod"; [ "$cod" = 200 ]
+  printf '%s' "${cod:-000}"; [ "$cod" = 200 ]
 }
 
 passo_mcp() {
