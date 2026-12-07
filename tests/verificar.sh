@@ -21,7 +21,9 @@ P=$(code https://crm.teste.local/)
 checa "painel do CRM = 200 (veio $P)" '[ "$P" = 200 ]'
 checa "Portainer = 200" '[ "$(code https://portainer.teste.local/)" = 200 ]'
 checa "Evolution Go /server/ok = 200" '[ "$(code https://whatsapp.teste.local/server/ok)" = 200 ]'
-checa "conector MCP responde e exige login (401/403)" '[[ "$(code -X POST https://mcp.teste.local/mcp)" =~ ^40[13]$ ]]'
+for i in 1 2 3; do MC=$(code -X POST https://mcp.teste.local/mcp); [[ "$MC" =~ ^40[13]$ ]] && break; sleep 10; done
+checa "conector MCP responde e exige login (401/403, veio $MC)" '[[ "$MC" =~ ^40[13]$ ]]'
+[[ "$MC" =~ ^40[13]$ ]] || docker service ps evocrm_mcp_mcp --no-trunc --format '   {{.CurrentState}} {{.Error}}' 2>/dev/null | head -3
 checa "DocuSeal no ar (200/302)" '[[ "$(code https://assinatura.teste.local/)" =~ ^(200|302)$ ]]'
 # o token que vale é o segredo montado no conector (a imagem não tem shell, mas tem node)
 M=$(docker ps -q -f name=^evocrm_mcp_mcp\\. | head -1)
@@ -55,6 +57,7 @@ puts({ usuarios: User.where("type IS NULL OR type <> 'AgentBot'").count, pipelin
        evolution_go_url: GlobalConfigService.load('EVOLUTION_GO_API_URL', nil).present? && GlobalConfigService.load('EVOLUTION_GO_ADMIN_SECRET', nil).present?,
        tracking_reuniao: GlobalConfigService.load('TRACKING_STAGE_MEETING_IDS', nil).present?,
        whatsapp: GlobalConfigService.load('TRACKING_WHATSAPP_NUMBER', nil),
+       rastreamento: defined?(Tracking::Config).present?,
        cadastro: ENV['ENABLE_ACCOUNT_SIGNUP'] }.to_json)
 RB
 docker cp /tmp/v.rb "$C:/tmp/v.rb" >/dev/null
@@ -70,8 +73,10 @@ if [ "${VERIFICAR_FUNIL:-0}" = 1 ]; then
   checa "add-on funil: 16 etiquetas" '[ "$(v etiquetas)" = 16 ]'
   checa "add-on funil: 8 campos" '[ "$(v campos)" = 8 ]'
   checa "add-on funil: macros (2) e automação de opt-out (1)" '[ "$(v macros)" = 2 ] && [ "$(v automacoes)" = 1 ]'
-  checa "add-on funil: etapa de reunião no tracking" '[ "$(v tracking_reuniao)" = True ]'
-  checa "add-on funil: WhatsApp do tracking gravado" '[ "$(v whatsapp)" = 5500000000000 ]'
+  if [ "$(v rastreamento)" = True ]; then   # só nos CRMs com o módulo de rastreamento
+    checa "add-on funil: etapa de reunião no tracking" '[ "$(v tracking_reuniao)" = True ]'
+    checa "add-on funil: WhatsApp do tracking gravado" '[ "$(v whatsapp)" = 5500000000000 ]'
+  else echo "· CRM sem módulo de rastreamento: funil sem WhatsApp e agenda (esperado)"; fi
 else
   checa "núcleo sem funil pronto (o workshop monta pelo prompt)" '[ "$(v pipelines)" = 0 ]'
 fi

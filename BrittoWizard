@@ -631,9 +631,16 @@ PY
   case "$tipo" in
     crm-template)
       ls "$tmp/x"/templates/*.rb >/dev/null 2>&1 || { rm -rf "$tmp"; morrer "add-on sem templates"; }
-      local wa ag t
-      perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" "$(env_get TRACKING_WHATSAPP)"
-      perguntar ag "Links de agendamento (cal.com/..., separados por vírgula; Enter pula)" ""
+      local wa="" ag="" t
+      # WhatsApp e agenda só valem no CRM com o módulo de rastreamento (Tracking); sem ele, não pergunta.
+      printf "puts(defined?(Tracking::Config) ? 'sim' : 'nao')\n" > "$BASE/.tr.rb"
+      if [ "$DRY" != 1 ] && [ "$(rails_runner "$BASE/.tr.rb" 2>/dev/null | tail -1)" = sim ]; then
+        perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" "$(env_get TRACKING_WHATSAPP)"
+        perguntar ag "Links de agendamento (cal.com/..., separados por vírgula; Enter pula)" ""
+      else
+        info "este CRM não tem o módulo de rastreamento: o funil entra sem WhatsApp e links de agenda"
+      fi
+      rm -f "$BASE/.tr.rb"
       wa=$(printf '%s' "$wa" | tr -cd '0-9')
       for t in "$tmp/x"/templates/*.rb; do
         rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3

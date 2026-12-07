@@ -21,7 +21,7 @@ O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dep
 
 | Add-on | O que faz | Como instalar |
 |---|---|---|
-| `funil` | Pipelines das 9 fases da conversa (Comercial 1 a 6, Pós-venda 7 a 9), etiquetas dos 3 chips e de origem, campos, macros, opt-out e funil de tráfego. No workshop a IA monta isso pelo prompt; o add-on é para quem quer pronto. | `britto-wizard addon funil` |
+| `funil` | Pipelines das 9 fases da conversa (Comercial 1 a 6, Pós-venda 7 a 9), etiquetas dos 3 chips e de origem, campos, macros e opt-out (WhatsApp e agenda do funil de tráfego só no CRM com o módulo de rastreamento). No workshop a IA monta isso pelo prompt; o add-on é para quem quer pronto. | `britto-wizard addon funil` |
 | `jornadas` | Jornadas e Campanhas executando (Kafka + Temporal) | `britto-wizard addon jornadas` |
 | `docuseal` | Assinatura eletrônica | `britto-wizard addon docuseal` |
 | pacote `.zip` | Add-on recebido na área de acesso (ex.: agentes SDR e pós-venda) | `britto-wizard addon /caminho/pacote.zip` |
