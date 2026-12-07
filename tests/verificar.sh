@@ -6,11 +6,11 @@ falhas=0
 checa() { if eval "$2"; then echo "✔ $1"; else echo "✘ $1"; falhas=$((falhas + 1)); fi; }
 code() { curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
 
-echo "== aguardando estabilizar (até 20 min)"
+echo "== aguardando estabilizar (até 20 min)"; estavel=nao
 for i in $(seq 1 120); do
   fora=$(docker service ls --format '{{.Replicas}} {{.Name}}' | awk '{split($1,a,"/"); if (a[1]!=a[2]) print $2}')
-  trocando=$(docker service inspect $(docker service ls -q) --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -c updating)   # deploy ainda trocando contêiner
-  [ -z "$fora" ] && [ "$trocando" = 0 ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && break; sleep 10
+  trocando=$(docker service inspect $(docker service ls -q) --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -cE "updating|rollback_started")   # deploy ainda trocando contêiner
+  [ -z "$fora" ] && [ "$trocando" = 0 ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && { estavel=sim; break; }; sleep 10
 done
 echo "== serviços"; docker service ls --format '{{.Replicas}} {{.Name}}' | sort -k2
 for i in $(seq 1 12); do   # um serviço reiniciando na hora da conferência ganha até 2 min
@@ -18,6 +18,7 @@ for i in $(seq 1 12); do   # um serviço reiniciando na hora da conferência gan
   [ -z "$fora" ] && break; sleep 10
 done
 for s in $fora; do echo "   histórico de $s:"; docker service ps "$s" --no-trunc --format '     {{.Name}} {{.DesiredState}} {{.CurrentState}} {{.Error}}' | head -5; done
+checa "serviços estáveis, sem deploy nem rollback em andamento" '[ "$estavel" = sim ]'
 checa "todos os serviços com réplicas completas (${fora:-nenhum fora})" '[ -z "$fora" ]'
 
 echo "== endereços"

@@ -483,6 +483,20 @@ RB
   rm -f "$f"; return 1
 }
 
+conector_autentica() { # usa o token MONTADO no conector (o que vale de verdade) na API do CRM; imprime o código HTTP
+  local i c cod=000
+  for i in $(seq 1 12); do
+    c=$(container_de evocrm_mcp_mcp)
+    if [ -n "$c" ]; then
+      cod=$(docker exec "$c" node -e 'process.stdout.write("api_access_token: "+require("fs").readFileSync("/run/secrets/britto_mcp_crm_token","utf8").trim())' 2>/dev/null \
+        | curl -sk -o /dev/null -w '%{http_code}' --max-time 20 -H @- "https://$(env_get HOST_API_CRM)/api/v1/contacts")
+      [ "$cod" = 200 ] && break
+    fi
+    sleep 10
+  done
+  printf '%s' "$cod"; [ "$cod" = 200 ]
+}
+
 passo_mcp() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" host pass hash tok
   cabecalho "Conector MCP (Claude, ChatGPT/Codex)"
@@ -494,10 +508,10 @@ passo_mcp() {
   if docker secret inspect britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 && [ "${1:-}" != --nova-senha ]; then
     # Rodar de novo não troca a senha: só reaplica a stack (a versão vem do IMG_MCP do .env; "atualizar" troca a versão).
     tok=$(token_mcp existente) || { erro "não consegui conferir as permissões do token do conector (detalhes em $BASE/wizard.log; rode: britto-wizard mcp)"; return 1; }
-    if [ "$tok" = sem-token ]; then aviso "este conector usa um token antigo; se o CRM recusar (403), rode: britto-wizard mcp --nova-senha"
-    else ok "token do conector com todas as permissões"; fi
     deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "o conector não subiu (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
-    ok "conector no ar; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
+    # Instalação antiga pode ter outro token no segredo: quem decide é a chamada real, com o token montado.
+    local cod; cod=$(conector_autentica) || { erro "o CRM recusou o token deste conector (HTTP $cod). Troque token e senha com: britto-wizard mcp --nova-senha"; return 1; }
+    ok "conector no ar e lendo o CRM; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
     return 0
   fi
   # Tudo o que pode falhar antes de mexer no conector que está no ar: token do admin e hash da senha nova.
@@ -530,7 +544,8 @@ passo_mcp() {
   ok "segredos do conector gravados"
   deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" \
     || { erro "o conector não subiu; a senha nova já está em $RESUMO. Rode: britto-wizard mcp (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
-  ok "conector instalado; senha e comandos em $RESUMO"
+  local cod; cod=$(conector_autentica) || { erro "o conector subiu, mas o CRM recusou o token (HTTP $cod); a senha nova já está em $RESUMO. Rode: britto-wizard mcp"; return 1; }
+  ok "conector instalado e lendo o CRM; senha e comandos em $RESUMO"
 }
 
 passo_jornadas() {
