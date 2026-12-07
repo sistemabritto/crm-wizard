@@ -511,7 +511,11 @@ PY
   read -r id tipo versao nome < <(python3 -c 'import json,sys,re;a=json.load(open(sys.argv[1]));i=a["id"];assert re.fullmatch(r"[a-z0-9-]{2,40}",i);print(i,a["tipo"],a.get("versao","0"),a.get("nome",i))' "$tmp/x/addon.json") \
     || { rm -rf "$tmp"; morrer "addon.json inválido"; }
   cabecalho "Add-on · $nome ($versao)"
-  dest="$BASE/addons/$id"; mkdir -p "$BASE/addons"; rm -rf "$dest"; cp -R "$tmp/x" "$dest"; chmod -R go-rwx "$dest"; rm -rf "$tmp"
+  dest="$BASE/addons/$id"; mkdir -p "$BASE/addons"
+  if [ -d "$dest" ]; then   # reinstalar não perde o que a pessoa editou (ex.: prompts preenchidos)
+    mv "$dest" "$BASE/addons/.$id-$(date +%Y%m%d-%H%M%S)"; info "versão anterior guardada em $BASE/addons/.$id-<data>"
+  fi
+  cp -R "$tmp/x" "$dest"; chmod -R go-rwx "$dest"; rm -rf "$tmp"
   case "$tipo" in
     crm-template)
       ls "$dest"/templates/*.rb >/dev/null 2>&1 || morrer "pacote sem templates"
