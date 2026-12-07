@@ -134,8 +134,8 @@ portainer() { python3 "$WIZ_DIR/lib/portainer.py" "$@"; }
 deploy_portainer() { # deploy_portainer nome arquivo.yaml
   if [ "$DRY" = 1 ]; then
     portainer render "$2" "$ENVF" | python3 -c 'import sys,yaml; yaml.safe_load(sys.stdin)' \
-      && ok "(dry-run) $1 renderizada e YAML válido" || erro "(dry-run) $1 inválida"
-    return
+      && { ok "(dry-run) $1 renderizada e YAML válido"; return 0; }
+    erro "(dry-run) $1 inválida"; return 1
   fi
   executar "deploy da stack $1 (Portainer)" portainer deploy "$1" "$2" "$ENVF"
 }
@@ -369,8 +369,8 @@ primeira_conta() {
     read -r || morrer "entrada encerrada sem nenhuma conta no CRM"
   done
   ok "conta criada"
-  configurar_whatsapp
-  [ "$CRM_ID" = evo-jud-crm ] && aplicar_template   # instalações jurídicas antigas mantêm o template no núcleo
+  configurar_whatsapp || morrer "o WhatsApp não ficou configurado no CRM; o cadastro continua aberto. Rode o wizard de novo"
+  if [ "$CRM_ID" = evo-jud-crm ]; then aplicar_template || morrer "o template jurídico falhou; o cadastro continua aberto. Rode o wizard de novo"; fi
   fechar_cadastro || morrer "o cadastro público continua aberto; rode: britto-wizard fechar"
 }
 
@@ -378,9 +378,24 @@ configurar_whatsapp() { # preenche Configurações › Admin › Evolution Go (U
   printf '%s\n' "GlobalConfig.set('EVOLUTION_GO_API_URL', ENV.fetch('B_URL'))" \
     "GlobalConfig.set('EVOLUTION_GO_ADMIN_SECRET', ENV.fetch('B_KEY'))" \
     "GlobalConfig.clear_cache if GlobalConfig.respond_to?(:clear_cache)" "puts 'evolution_go ok'" > "$BASE/.w.rb"
-  rails_runner "$BASE/.w.rb" "B_URL=https://$(env_get HOST_WHATSAPP)" "B_KEY=$(env_get EVOGO_GLOBAL_API_KEY)" | grep -q 'evolution_go ok' \
-    && ok "WhatsApp (Evolution Go) configurado no CRM" || aviso "configure o Evolution Go em Configurações › Admin (guia 02)"
+  local rc=0
+  rails_runner "$BASE/.w.rb" "B_URL=https://$(env_get HOST_WHATSAPP)" "B_KEY=$(env_get EVOGO_GLOBAL_API_KEY)" | grep -q 'evolution_go ok' || rc=1
   rm -f "$BASE/.w.rb"
+  [ "$rc" = 0 ] && ok "WhatsApp (Evolution Go) configurado no CRM" \
+    || erro "não consegui configurar o Evolution Go no CRM (detalhes em $BASE/wizard.log)"
+  return "$rc"
+}
+
+whatsapp_no_crm() { # sai 0 se o CRM já tem a URL e a chave do Evolution Go
+  printf '%s\n' "puts(GlobalConfigService.load('EVOLUTION_GO_API_URL', nil).present? && GlobalConfigService.load('EVOLUTION_GO_ADMIN_SECRET', nil).present? ? 'sim' : 'nao')" > "$BASE/.wq.rb"
+  local r; r=$(rails_runner "$BASE/.wq.rb" 2>/dev/null | tail -1); rm -f "$BASE/.wq.rb"
+  [ "$r" = sim ]
+}
+
+cadastro_fechado_no_ar() { # confere nas stacks que estão rodando, não só no .env
+  local s; for s in evocrm_evocrm_crm evocrm_evocrm_auth; do
+    docker service inspect "$s" --format '{{json .Spec.TaskTemplate.ContainerSpec.Env}}' 2>/dev/null | grep -q '"ENABLE_ACCOUNT_SIGNUP=false"' || return 1
+  done
 }
 
 aplicar_template() {
@@ -402,8 +417,12 @@ aplicar_template() {
 fechar_cadastro() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}"
   mesclar_env "$D/env.example"; mesclar_env "$D/images.env"   # instalações antigas ganham as chaves novas
+  local antes antes_r; antes=$(env_get ENABLE_ACCOUNT_SIGNUP); antes_r=$(env_get SIGNUP_ALLOW_RANGE)
   env_set ENABLE_ACCOUNT_SIGNUP false; env_set SIGNUP_ALLOW_RANGE 255.255.255.255/32
-  deploy_portainer evocrm "$D/stacks/evocrm.yaml" || { erro "não consegui fechar o cadastro público; rode: britto-wizard fechar"; return 1; }
+  if ! deploy_portainer evocrm "$D/stacks/evocrm.yaml"; then
+    env_set ENABLE_ACCOUNT_SIGNUP "${antes:-true}"; env_set SIGNUP_ALLOW_RANGE "$antes_r"   # o .env volta a dizer a verdade
+    erro "não consegui fechar o cadastro público; rode: britto-wizard fechar"; return 1
+  fi
   ok "cadastro público fechado (só convites a partir de agora)"
 }
 
@@ -411,10 +430,11 @@ retomar_crm() { # CRM já existe: confere e completa o que uma execução anteri
   [ "$DRY" = 1 ] && return
   esperar "API do CRM em https://$(env_get HOST_API_CRM)" 900 curl -fsSk -o /dev/null "https://$(env_get HOST_API_CRM)/health" \
     || morrer "a API do CRM não respondeu (veja: docker service logs evocrm_evocrm_crm)"
-  if [ "$(env_get ENABLE_ACCOUNT_SIGNUP)" = false ]; then
-    ok "CRM já instalado, com conta e cadastro público fechado"
+  # Confere o que está no ar (stack e banco), não só o .env: uma execução interrompida pode ter gravado antes de aplicar.
+  if cadastro_fechado_no_ar && whatsapp_no_crm; then
+    ok "CRM já instalado, com WhatsApp configurado e cadastro público fechado"
   else
-    aviso "a instalação anterior parou antes de fechar o cadastro: retomando a primeira conta, o WhatsApp e o fechamento"
+    aviso "a instalação anterior não terminou (WhatsApp ou fechamento do cadastro): retomando a partir da primeira conta"
     primeira_conta
   fi
 }
@@ -441,6 +461,7 @@ passo_mcp() {
   done; rm -f "$BASE/.t.rb"
   [ ${#tok} -ge 16 ] || { erro "não consegui ler o token de acesso do administrador no CRM (crie a conta e rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
+  [ ${#pass} -ge 16 ] || { erro "não consegui gerar a senha do conector"; return 1; }
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
     && [ -n "$hash" ] || { erro "não consegui gerar a senha do conector"; return 1; }
   # Docker não troca segredo em uso: tira o conector, troca os segredos e sobe de novo.
@@ -454,12 +475,13 @@ passo_mcp() {
     && printf '%s' "$hash" | docker secret create britto_mcp_pass_scrypt - >/dev/null \
     || { erro "não consegui gravar os segredos do conector; o conector está parado. Rode: britto-wizard mcp --nova-senha"; return 1; }
   ok "segredos do conector gravados"
-  deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" \
-    || { erro "o conector não subiu; rode: britto-wizard mcp --nova-senha (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
+  # A senha vai para o resumo junto com os segredos: se o deploy falhar, "britto-wizard mcp" sobe com esta mesma senha.
   { echo "Conector MCP: https://$host/mcp  ($(date +%d/%m/%Y); senhas anteriores do conector perderam a validade)"; echo "  senha do conector: $pass"
     echo "  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp"
     echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
     echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO"
+  deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" \
+    || { erro "o conector não subiu; a senha nova já está em $RESUMO. Rode: britto-wizard mcp (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
   ok "conector instalado; senha e comandos em $RESUMO"
 }
 
@@ -484,7 +506,9 @@ passo_jornadas() {
     erro "não consegui atualizar a stack evocrm; endereços revertidos no .env"; return 1
   fi
   env_set MCP_JORNADAS_ENABLED true
-  stack_existe evocrm_mcp && deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"   # conector ganha Jornadas, Segmentos e Campanhas
+  if stack_existe evocrm_mcp; then   # conector ganha Jornadas, Segmentos e Campanhas
+    deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "Jornadas ligadas, mas o conector não atualizou; rode: britto-wizard mcp"; return 1; }
+  fi
   echo "Jornadas: ligadas (stack evoflow_jornadas). Teste: crie uma Jornada com gatilho de etiqueta e aplique a etiqueta num contato." >> "$RESUMO"
   ok "Jornadas ligadas"
 }
@@ -495,7 +519,7 @@ passo_docuseal() {
   perguntar host "Domínio da assinatura" "$(env_get HOST_DOCUSEAL | grep -v exemplo || echo "assinatura.$(env_get HOST_CRM | sed 's/^crm\.//')")"
   env_set HOST_DOCUSEAL "$host"; checar_dns "$host"
   volumes_de "$D/stacks/docuseal.yaml"
-  deploy_portainer docuseal "$D/stacks/docuseal.yaml"
+  deploy_portainer docuseal "$D/stacks/docuseal.yaml" || { erro "o DocuSeal não subiu; rode: britto-wizard addon docuseal"; return 1; }
   echo "DocuSeal: https://$host  (crie o admin no 1º acesso; webhook submission.completed → conector MCP /webhooks/docuseal)" >> "$RESUMO"
 }
 
@@ -514,7 +538,7 @@ addon_lista() {
   if ls -d "$BASE"/addons/*/ >/dev/null 2>&1; then
     info "Instalados nesta VPS:"
     local d; for d in "$BASE"/addons/*/; do
-      python3 -c 'import json,sys;a=json.load(open(sys.argv[1]));print("     ",a["id"],a.get("versao",""),"·",a.get("nome",""))' "$d/addon.json" 2>/dev/null
+      python3 -c 'import json,re,sys;a=json.load(open(sys.argv[1]));c=lambda s,n:re.sub(r"[^0-9A-Za-zÀ-ÿ :.,()+-]","",str(s))[:n];print("     ",c(a.get("id",""),40),c(a.get("versao",""),20),"·",c(a.get("nome",""),60))' "$d/addon.json" 2>/dev/null
     done
   else info "Nenhum pacote instalado ainda."; fi
 }
@@ -574,12 +598,13 @@ PY
         rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3
         [ "${PIPESTATUS[0]}" = 0 ] || { rm -rf "$tmp"; morrer "o add-on $id falhou no CRM e nada foi gravado (detalhes em $BASE/wizard.log)"; }
       done
-      [ -n "$wa" ] && env_set TRACKING_WHATSAPP "$wa" ;;
+      [ -n "$wa" ] && [ "$DRY" != 1 ] && env_set TRACKING_WHATSAPP "$wa" ;;
     prompts)
       local f org; org=$(env_get ORG_NAME)
       for f in "$tmp/x"/prompts/*.md; do
         [ -f "$f" ] || continue
-        ORG="$org" python3 -c 'import os,sys;p=sys.argv[1];t=open(p).read();o=os.environ.get("ORG","").strip();t=t.replace("{nome do negócio}",o) if o else t;open(p,"w").write(t)' "$f"
+        ORG="$org" python3 -c 'import os,sys;p=sys.argv[1];t=open(p).read();o=os.environ.get("ORG","").strip();t=t.replace("{nome do negócio}",o) if o else t;open(p,"w").write(t)' "$f" \
+          || { rm -rf "$tmp"; morrer "não consegui preparar o prompt $(basename "$f")"; }
       done ;;
   esac
   [ "$DRY" = 1 ] && { rm -rf "$tmp"; ok "(dry-run) add-on $id validado; nada foi gravado"; return 0; }
@@ -589,9 +614,11 @@ PY
     rm -rf "$tmp"; ok "add-on $id $versao já estava instalado; nada mudou"; return 0
   fi
   if [ -d "$dest" ]; then   # reinstalar não perde o que a pessoa editou (ex.: prompts preenchidos)
-    mv "$dest" "$BASE/addons/.$id-$(date +%Y%m%d-%H%M%S)"; info "versão anterior guardada em $BASE/addons/.$id-<data>"
+    mv "$dest" "$BASE/addons/.$id-$(date +%Y%m%d-%H%M%S)" || { rm -rf "$tmp"; morrer "não consegui guardar a versão anterior de $id"; }
+    info "versão anterior guardada em $BASE/addons/.$id-<data>"
   fi
-  cp -R "$tmp/x" "$dest"; chmod -R go-rwx "$dest"; rm -rf "$tmp"
+  cp -R "$tmp/x" "$dest" && chmod -R go-rwx "$dest" || { rm -rf "$tmp"; morrer "não consegui gravar o add-on em $dest"; }
+  rm -rf "$tmp"
   [ "$tipo" = prompts ] && { local f; for f in "$dest"/prompts/*.md; do [ -f "$f" ] && ok "prompt pronto: $f"; done; [ -f "$dest/LEIA-ME.md" ] && info "Passo a passo: $dest/LEIA-ME.md"; }
   echo "Add-on $id $versao instalado ($(date +%d/%m/%Y))" >> "$RESUMO"
   ok "add-on $id instalado"
@@ -610,7 +637,7 @@ atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v falhas=()
   [ -d "$D" ] && stack_existe evocrm || morrer "nenhum CRM instalado por este wizard nesta VPS"
   cabecalho "Atualizar para as versões do wizard"
-  cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)"
+  cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)" || morrer "não consegui guardar uma cópia do $ENVF; nada foi alterado"
   mesclar_env "$D/env.example"
   while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; k=${l%%=*}; v=${l#*=}; env_set "$k" "$v"; done < "$D/images.env"
   ok "versões gravadas no $ENVF (cópia do anterior ao lado)"
@@ -662,8 +689,10 @@ case "${1:-}" in
     passo_mcp || morrer "o conector MCP não ficou pronto; corrija e rode britto-wizard mcp"   # núcleo: CRM + WhatsApp + MCP
     cabecalho "Add-ons (opcionais)"
     info "Dá para ligar depois a qualquer momento: britto-wizard addon"
-    if stack_existe docuseal; then ok "DocuSeal já instalado"; else confirmar "Instalar a assinatura eletrônica (DocuSeal)?" && passo_docuseal; fi
-    if stack_existe evoflow_jornadas; then ok "Jornadas já ligadas"; else confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?" && passo_jornadas; fi
-    final ;;
+    falhou=()
+    if stack_existe docuseal; then ok "DocuSeal já instalado"; elif confirmar "Instalar a assinatura eletrônica (DocuSeal)?"; then passo_docuseal || falhou+=(DocuSeal); fi
+    if stack_existe evoflow_jornadas; then ok "Jornadas já ligadas"; elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
+    final
+    [ ${#falhou[@]} = 0 ] || morrer "o núcleo está pronto, mas falhou: ${falhou[*]}. Rode britto-wizard addon <nome> para tentar de novo." ;;
   *) sed -n '9,20p' "$0" ;;
 esac

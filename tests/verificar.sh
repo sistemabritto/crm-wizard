@@ -37,7 +37,7 @@ puts({ usuarios: User.where.not(type: 'AgentBot').count, pipelines: Pipeline.whe
        campos: CustomAttributeDefinition.where(attribute_key: A).count,
        macros: Macro.where(name: ['Assumir atendimento', 'Encerrar atendimento']).count,
        automacoes: AutomationRule.where(name: 'Opt-out · Sair/Parar').count,
-       evolution_go_url: GlobalConfigService.load('EVOLUTION_GO_API_URL', nil).present?,
+       evolution_go_url: GlobalConfigService.load('EVOLUTION_GO_API_URL', nil).present? && GlobalConfigService.load('EVOLUTION_GO_ADMIN_SECRET', nil).present?,
        tracking_reuniao: GlobalConfigService.load('TRACKING_STAGE_MEETING_IDS', nil).present?,
        whatsapp: GlobalConfigService.load('TRACKING_WHATSAPP_NUMBER', nil),
        cadastro: ENV['ENABLE_ACCOUNT_SIGNUP'] }.to_json)
@@ -47,7 +47,7 @@ J=$(docker exec "$C" bundle exec rails runner /tmp/v.rb 2>/dev/null | tail -1); 
 echo "$J" > /tmp/britto-dados.json
 v() { python3 -c "import json,sys;print(json.loads(sys.argv[1]).get(sys.argv[2]))" "$J" "$1"; }
 checa "admin criado pelo wizard (>=1 usuário)" '[ "$(v usuarios)" -ge 1 ]'
-checa "Evolution Go configurado no CRM" '[ "$(v evolution_go_url)" = True ]'
+checa "Evolution Go configurado no CRM (URL e chave)" '[ "$(v evolution_go_url)" = True ]'
 checa "ENABLE_ACCOUNT_SIGNUP=false no CRM" '[ "$(v cadastro)" = false ]'
 if [ "${VERIFICAR_FUNIL:-0}" = 1 ]; then
   checa "add-on funil: 2 pipelines" '[ "$(v pipelines)" = 2 ]'

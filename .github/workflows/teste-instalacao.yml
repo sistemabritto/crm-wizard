@@ -49,13 +49,16 @@ jobs:
           [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 2ª vez (saída $rc)"; exit 1; }
           sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
           sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}' | sudo tee /tmp/senha-mcp-antes.txt
-      - name: 2ª execução do Britto Wizard (idempotência)
+      - name: 2ª execução do Britto Wizard (idempotência e retomada)
         run: |
+          # simula uma 1ª execução interrompida antes de fechar o cadastro: o .env diz "fechado", a stack no ar não
+          sudo docker service update --detach --env-add ENABLE_ACCOUNT_SIGNUP=true evocrm_evocrm_crm >/dev/null
           set +e
           sudo BRITTO_REF="$BRITTO_REF" timeout 30m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-reexecucao.txt > wizard2.out 2>&1
           rc=$?; echo "saída do wizard: $rc"
-          sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard2.out | grep -E '✔|✘|!  |Pronto|pulando|já' || true
-          exit $rc
+          sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard2.out | grep -E '✔|✘|!  |Pronto|pulando|já|retomando' || true
+          [ "$rc" = 0 ] || exit $rc
+          grep -q 'retomando a partir da primeira conta' wizard2.out || { echo "✘ a 2ª execução não percebeu o cadastro aberto no ar"; exit 1; }
       - name: Verificar depois da 2ª execução
         run: |
           sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
