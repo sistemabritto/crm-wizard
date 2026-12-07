@@ -1,8 +1,12 @@
 # Instalação real e completa do evo-britto-crm numa VM Ubuntu 24.04 descartável do GitHub, pelo comando
 # oficial (curl), seguida de: verificação ponta a ponta, add-on funil e uma SEGUNDA execução do wizard para
-# provar que rodar de novo não quebra nem duplica nada. Só roda manualmente.
+# provar que rodar de novo não quebra nem duplica nada. Roda manualmente ou ao enviar uma branch
+# teste-instalacao/<nome> (ex.: git push origin HEAD:teste-instalacao/minha-mudanca).
 name: teste-instalacao
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: ['teste-instalacao/**']
 permissions:
   contents: read
 jobs:
