@@ -6,11 +6,12 @@ falhas=0
 checa() { if eval "$2"; then echo "✔ $1"; else echo "✘ $1"; falhas=$((falhas + 1)); fi; }
 code() { curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
 
-echo "== aguardando estabilizar (até 20 min)"; estavel=nao
+echo "== aguardando estabilizar (até 20 min)"; estavel=nao; n=0
 for i in $(seq 1 120); do
   fora=$(docker service ls --format '{{.Replicas}} {{.Name}}' | awk '{split($1,a,"/"); if (a[1]!=a[2]) print $2}')
   trocando=$(docker service inspect $(docker service ls -q) --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -cE "updating|rollback_started")   # deploy ainda trocando contêiner
-  [ -z "$fora" ] && [ "$trocando" = 0 ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && { estavel=sim; break; }; sleep 10
+  [ -z "$fora" ] && [ "$trocando" = 0 ] && [ "$(code https://api-crm.teste.local/health)" = 200 ] && n=$((n + 1)) || n=0
+  [ "$n" -ge 3 ] && { estavel=sim; break; }; sleep 10   # 3 leituras seguidas: o Swarm demora a marcar uma troca pendente
 done
 echo "== serviços"; docker service ls --format '{{.Replicas}} {{.Name}}' | sort -k2
 for i in $(seq 1 12); do   # um serviço reiniciando na hora da conferência ganha até 2 min

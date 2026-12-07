@@ -418,6 +418,13 @@ cadastro_fechado_no_ar() { # confere nas stacks que estão rodando, não só no 
   done
 }
 
+crm_rodando_fechado() { # o contêiner que está rodando (não só a stack) já subiu com o cadastro fechado e a API responde
+  local s c; for s in evocrm_evocrm_auth evocrm_evocrm_crm; do
+    c=$(container_de "$s"); [ -n "$c" ] && docker inspect "$c" --format '{{json .Config.Env}}' | grep -q '"ENABLE_ACCOUNT_SIGNUP=false"' || return 1
+  done
+  curl -fsSk -o /dev/null --max-time 10 "https://$(env_get HOST_API_CRM)/health"
+}
+
 aplicar_template() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" t wa ag
   cabecalho "Template de nicho"
@@ -443,6 +450,8 @@ fechar_cadastro() {
     env_set ENABLE_ACCOUNT_SIGNUP "${antes:-true}"; env_set SIGNUP_ALLOW_RANGE "$antes_r"   # o .env volta a dizer a verdade
     erro "não consegui fechar o cadastro público; rode: britto-wizard fechar"; return 1
   fi
+  # O Swarm troca os contêineres depois de aceitar o deploy: só diz "fechado" quando os novos estiverem no ar.
+  esperar "CRM reiniciado com o cadastro fechado" 600 crm_rodando_fechado || { erro "o CRM não voltou com o cadastro fechado; rode: britto-wizard fechar"; return 1; }
   ok "cadastro público fechado (só convites a partir de agora)"
 }
 
