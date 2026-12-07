@@ -36,12 +36,18 @@ jobs:
           exit $rc
       - name: Verificar o núcleo (CRM + WhatsApp + MCP)
         run: sudo bash tests/verificar.sh
-      - name: Add-on funil
+      - name: Add-on funil (1ª vez aplica; 2ª vez não duplica)
         run: |
-          sudo britto-wizard addon funil < tests/respostas-addon-funil.txt 2>&1 | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E '✔|✘|aplicado|!' || true
-          sudo britto-wizard addon funil < tests/respostas-addon-funil.txt 2>&1 | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E 'aplicado' || true
+          limpa() { sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; }
+          set +e; sudo britto-wizard addon funil < tests/respostas-addon-funil.txt > addon1.out 2>&1; rc=$?; set -e
+          limpa < addon1.out | grep -E '✔|✘|!|criad' || true
+          [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 1ª vez (saída $rc)"; exit 1; }
           sudo VERIFICAR_FUNIL=1 bash tests/verificar.sh
           sudo cp /tmp/britto-dados.json /tmp/antes.json
+          set +e; sudo britto-wizard addon funil < tests/respostas-addon-funil.txt > addon2.out 2>&1; rc=$?; set -e
+          limpa < addon2.out | grep -E '✔|✘|!|criad' || true
+          [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 2ª vez (saída $rc)"; exit 1; }
+          sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
           sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}' | sudo tee /tmp/senha-mcp-antes.txt
       - name: 2ª execução do Britto Wizard (idempotência)
         run: |

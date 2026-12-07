@@ -28,6 +28,10 @@ O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dep
 
 Depois: `britto-wizard status | atualizar | mcp | fechar | addon | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`. **Pode rodar de novo** quantas vezes quiser: o que já existe é pulado e a senha do MCP é mantida (troca: `britto-wizard mcp --nova-senha`).
 
+**Atualizar versões.** Rodar o wizard de novo não troca as imagens de uma instalação existente (inclusive instalações jurídicas antigas, que seguem no MCP 0.8 e no template jurídico). Para levar tudo às versões fixadas nesta versão do wizard, use `britto-wizard atualizar`: ele guarda uma cópia do `.env` ao lado, aplica as imagens e avisa se alguma stack falhar.
+
+**Add-ons de terceiros.** Só os add-ons que vêm no wizard podem mexer no CRM (template). Um zip externo instala prompts; um zip de skills é para o computador do aluno, não para a VPS.
+
 **VPS:** 4 vCPU, 8 GB de RAM e 80 GB de disco. Funciona em CPU **sem AVX2**, como os Xeon E3 v2 da Database Mart, porque as versões estão fixadas por digest (`crm/*/images.env`). As do evo-britto-crm são as mesmas da produção da Sistema Britto ([detalhes](crm/evo-britto-crm/README.md)).
 
 ## Testes

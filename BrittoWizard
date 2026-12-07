@@ -145,12 +145,16 @@ volumes_de() { # cria os volumes external declarados num YAML
   done
 }
 
-rails_runner() { # rails_runner arquivo.rb [VAR=valor...]  (roda dentro do CRM)
-  local f=$1 c envs=(); shift
+rails_runner() { # rails_runner arquivo.rb [VAR=valor...]  (roda dentro do CRM; devolve o status do Ruby)
+  local f=$1 c envs=() rc; shift
   c=$(container_de evocrm_evocrm_crm) || true
   [ -n "$c" ] || { erro "container do CRM não encontrado"; return 1; }
   for e in "$@"; do envs+=(-e "$e"); done
-  docker cp "$f" "$c:/tmp/britto.rb" >/dev/null && docker exec "${envs[@]}" "$c" bundle exec rails runner /tmp/britto.rb 2>/dev/null | grep -vE " (INFO|WARN|DEBUG) " ; docker exec "$c" rm -f /tmp/britto.rb
+  docker cp "$f" "$c:/tmp/britto.rb" >/dev/null || return 1
+  docker exec "${envs[@]}" "$c" bundle exec rails runner /tmp/britto.rb 2>>"$BASE/wizard.log" | grep -vE " (INFO|WARN|DEBUG) "
+  rc=${PIPESTATUS[0]}
+  docker exec "$c" rm -f /tmp/britto.rb >/dev/null 2>&1
+  return "$rc"
 }
 
 ## ------------------------------------------------------------- passo 0: servidor
@@ -360,7 +364,7 @@ primeira_conta() {
   ok "conta criada"
   configurar_whatsapp
   [ "$CRM_ID" = evo-jud-crm ] && aplicar_template   # instalações jurídicas antigas mantêm o template no núcleo
-  fechar_cadastro
+  fechar_cadastro || morrer "o cadastro público continua aberto; rode: britto-wizard fechar"
 }
 
 configurar_whatsapp() { # preenche Configurações › Admin › Evolution Go (URL + chave) para o canal sair pronto
@@ -392,36 +396,58 @@ fechar_cadastro() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}"
   mesclar_env "$D/env.example"; mesclar_env "$D/images.env"   # instalações antigas ganham as chaves novas
   env_set ENABLE_ACCOUNT_SIGNUP false; env_set SIGNUP_ALLOW_RANGE 255.255.255.255/32
-  deploy_portainer evocrm "$D/stacks/evocrm.yaml" && ok "cadastro público fechado (só convites a partir de agora)"
+  deploy_portainer evocrm "$D/stacks/evocrm.yaml" || { erro "não consegui fechar o cadastro público; rode: britto-wizard fechar"; return 1; }
+  ok "cadastro público fechado (só convites a partir de agora)"
+}
+
+retomar_crm() { # CRM já existe: confere e completa o que uma execução anterior pode ter deixado pela metade
+  [ "$DRY" = 1 ] && return
+  esperar "API do CRM em https://$(env_get HOST_API_CRM)" 900 curl -fsSk -o /dev/null "https://$(env_get HOST_API_CRM)/health" \
+    || morrer "a API do CRM não respondeu (veja: docker service logs evocrm_evocrm_crm)"
+  if [ "$(env_get ENABLE_ACCOUNT_SIGNUP)" = false ]; then
+    ok "CRM já instalado, com conta e cadastro público fechado"
+  else
+    aviso "a instalação anterior parou antes de fechar o cadastro: retomando a primeira conta, o WhatsApp e o fechamento"
+    primeira_conta
+  fi
 }
 
 ## ------------------------------------------------------------- extras opcionais
 passo_mcp() {
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" host pass hash tok
-  cabecalho "Extra · Conector MCP (Claude, ChatGPT/Codex)"
+  cabecalho "Conector MCP (Claude, ChatGPT/Codex)"
   mesclar_env "$D/env.example"; mesclar_env "$D/images.env"   # instalações antigas ganham as chaves novas
   perguntar host "Domínio do conector" "$(env_get HOST_MCP | grep -v exemplo || echo "mcp.$(env_get HOST_CRM | sed 's/^crm\.//')")"
   env_set HOST_MCP "$host"; checar_dns "$host"
   [ "$DRY" = 1 ] && { deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"; return; }
+  volumes_de "$D/stacks/evocrm-mcp.yaml"
   if docker secret inspect britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 && [ "${1:-}" != --nova-senha ]; then
-    # Rodar de novo não troca a senha: só atualiza a versão do conector (idempotente).
-    volumes_de "$D/stacks/evocrm-mcp.yaml"
-    deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" && ok "conector atualizado; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
-    return
+    # Rodar de novo não troca a senha: só reaplica a stack (a versão vem do IMG_MCP do .env; "atualizar" troca a versão).
+    deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || { erro "o conector não subiu (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
+    ok "conector no ar; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
+    return 0
   fi
+  # Tudo o que pode falhar antes de mexer no conector que está no ar: token do admin e hash da senha nova.
   printf 'u = User.where.not(type: %%w[AgentBot]).order(:created_at).first\nputs u&.access_token&.token\n' > "$BASE/.t.rb"
   tok=$(rails_runner "$BASE/.t.rb" | tail -1); rm -f "$BASE/.t.rb"
-  [ ${#tok} -ge 16 ] || morrer "não consegui ler o token de acesso do administrador no CRM"
+  [ ${#tok} -ge 16 ] || { erro "não consegui ler o token de acesso do administrador no CRM (crie a conta e rode: britto-wizard mcp)"; return 1; }
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
-  hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())')
-  # O serviço usa os segredos: tira a stack antes de trocar (docker não remove segredo em uso).
-  stack_existe evocrm_mcp && { docker stack rm evocrm_mcp >/dev/null; esperar "conector parado para trocar a senha" 120 bash -c '! docker service ls --format "{{.Name}}" | grep -qx evocrm_mcp_mcp'; }
+  hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
+    && [ -n "$hash" ] || { erro "não consegui gerar a senha do conector"; return 1; }
+  # Docker não troca segredo em uso: tira o conector, troca os segredos e sobe de novo.
+  if stack_existe evocrm_mcp; then
+    docker stack rm evocrm_mcp >/dev/null || { erro "não consegui parar o conector para trocar a senha"; return 1; }
+    esperar "conector parado para trocar a senha" 120 bash -c '! docker service ls --format "{{.Name}}" | grep -qx evocrm_mcp_mcp' \
+      || { erro "o conector não parou; a senha antiga continua valendo"; return 1; }
+  fi
   docker secret rm britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 || true
-  printf '%s' "$tok" | docker secret create britto_mcp_crm_token - >/dev/null && ok "segredo do token do CRM"
-  printf '%s' "$hash" | docker secret create britto_mcp_pass_scrypt - >/dev/null && ok "segredo da senha do conector"
-  volumes_de "$D/stacks/evocrm-mcp.yaml"
-  deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"
-  { echo "Conector MCP: https://$host/mcp"; echo "  senha do conector: $pass"
+  printf '%s' "$tok" | docker secret create britto_mcp_crm_token - >/dev/null \
+    && printf '%s' "$hash" | docker secret create britto_mcp_pass_scrypt - >/dev/null \
+    || { erro "não consegui gravar os segredos do conector; o conector está parado. Rode: britto-wizard mcp --nova-senha"; return 1; }
+  ok "segredos do conector gravados"
+  deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" \
+    || { erro "o conector não subiu; rode: britto-wizard mcp --nova-senha (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
+  { echo "Conector MCP: https://$host/mcp  ($(date +%d/%m/%Y); senhas anteriores do conector perderam a validade)"; echo "  senha do conector: $pass"
     echo "  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp"
     echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
     echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO"
@@ -484,61 +510,80 @@ addon_lista() {
   else info "Nenhum pacote instalado ainda."; fi
 }
 
-addon_pacote() { # addon_pacote arquivo.zip|URL
-  local origem=$1 tmp zip id tipo nome versao dest
+addon_pacote() { # addon_pacote nome-embutido|arquivo.zip|URL https
+  local origem=$1 tmp zip id tipo versao nome dest embutido=0 campos
   tmp=$(mktemp -d); zip="$tmp/pacote.zip"
-  if [ -f "$WIZ_DIR/addons/$origem/addon.json" ]; then   # add-on que já vem no wizard (ex.: funil)
-    mkdir -p "$tmp/x"; cp -R "$WIZ_DIR/addons/$origem/." "$tmp/x/"
+  if [[ "$origem" =~ ^[a-z0-9-]{2,40}$ ]] && [ -f "$WIZ_DIR/addons/$origem/addon.json" ]; then   # add-on que vem no wizard
+    embutido=1; mkdir -p "$tmp/x"; cp -R "$WIZ_DIR/addons/$origem/." "$tmp/x/"
   elif [[ "$origem" =~ ^https:// ]]; then
-    curl -fsSL --max-time 120 -o "$zip" "$origem" || { rm -rf "$tmp"; morrer "não consegui baixar o pacote"; }
-  else
-    [ -f "$origem" ] || { rm -rf "$tmp"; morrer "arquivo $origem não encontrado"; }
-    cp "$origem" "$zip"
-  fi
-  if [ -f "$zip" ]; then
-    # Recusa caminho absoluto, com .. ou link simbólico dentro do zip antes de extrair.
-    python3 - "$zip" <<'PY' || { rm -rf "$tmp"; morrer "pacote inválido (caminho inseguro dentro do zip)"; }
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 120 -o "$zip" "$origem" \
+      || { rm -rf "$tmp"; morrer "não consegui baixar o pacote (só https, até 50 MB)"; }
+  elif [ -f "$origem" ]; then cp "$origem" "$zip"
+  else rm -rf "$tmp"; morrer "add-on '$origem' não encontrado (veja: britto-wizard addon)"; fi
+  if [ "$embutido" = 0 ]; then
+    # Recusa caminho absoluto, .., link simbólico e zip grande demais antes de extrair.
+    python3 - "$zip" "$tmp/x" <<'PY' || { rm -rf "$tmp"; morrer "pacote inválido ou inseguro"; }
 import sys, zipfile, stat
-z = zipfile.ZipFile(sys.argv[1])
-for i in z.infolist():
+z = zipfile.ZipFile(sys.argv[1]); infos = z.infolist()
+if len(infos) > 2000 or sum(i.file_size for i in infos) > 200 * 1024 * 1024:
+    sys.exit(1)
+for i in infos:
     n = i.filename
-    if n.startswith("/") or ".." in n.split("/") or stat.S_ISLNK(i.external_attr >> 16):
+    if n.startswith("/") or "\\" in n or ".." in n.split("/") or stat.S_ISLNK(i.external_attr >> 16):
         sys.exit(1)
+z.extractall(sys.argv[2])
 PY
-    python3 -c 'import sys,zipfile;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "$tmp/x" || { rm -rf "$tmp"; morrer "pacote corrompido"; }
   fi
   [ -f "$tmp/x/addon.json" ] || { rm -rf "$tmp"; morrer "pacote sem addon.json"; }
-  read -r id tipo versao nome < <(python3 -c 'import json,sys,re;a=json.load(open(sys.argv[1]));i=a["id"];assert re.fullmatch(r"[a-z0-9-]{2,40}",i);print(i,a["tipo"],a.get("versao","0"),a.get("nome",i))' "$tmp/x/addon.json") \
-    || { rm -rf "$tmp"; morrer "addon.json inválido"; }
+  # Campos validados e limpos (sem controle, barra invertida ou quebra de linha) antes de qualquer uso no shell.
+  campos=$(python3 - "$tmp/x/addon.json" <<'PY'
+import json, re, sys
+a = json.load(open(sys.argv[1]))
+i, t, v = str(a.get("id", "")), str(a.get("tipo", "")), str(a.get("versao", "0"))
+n = re.sub(r"[^0-9A-Za-zÀ-ÿ :.,()+-]", "", str(a.get("nome", i)))[:60] or i
+if not re.fullmatch(r"[a-z0-9-]{2,40}", i) or t not in ("crm-template", "prompts", "skills") or not re.fullmatch(r"[0-9A-Za-z.+-]{1,20}", v):
+    sys.exit(1)
+print(i, t, v, n, sep="\t")
+PY
+) || { rm -rf "$tmp"; morrer "addon.json inválido"; }
+  IFS=$'\t' read -r id tipo versao nome <<<"$campos"
+  if [ "$tipo" = skills ]; then
+    rm -rf "$tmp"; aviso "Este pacote é para o seu computador, não para a VPS: abra o zip no computador e rode scripts/instalar.sh."; return 0
+  fi
+  if [ "$tipo" = crm-template ] && [ "$embutido" != 1 ]; then
+    rm -rf "$tmp"; morrer "pacote externo não pode rodar código dentro do CRM; só os add-ons que vêm no wizard aplicam template"
+  fi
   cabecalho "Add-on · $nome ($versao)"
+  case "$tipo" in
+    crm-template)
+      ls "$tmp/x"/templates/*.rb >/dev/null 2>&1 || { rm -rf "$tmp"; morrer "add-on sem templates"; }
+      local wa ag t
+      perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" "$(env_get TRACKING_WHATSAPP)"
+      perguntar ag "Links de agendamento (cal.com/..., separados por vírgula; Enter pula)" ""
+      wa=$(printf '%s' "$wa" | tr -cd '0-9')
+      for t in "$tmp/x"/templates/*.rb; do
+        rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3
+        [ "${PIPESTATUS[0]}" = 0 ] || { rm -rf "$tmp"; morrer "o add-on $id falhou no CRM e nada foi gravado (detalhes em $BASE/wizard.log)"; }
+      done
+      [ -n "$wa" ] && env_set TRACKING_WHATSAPP "$wa" ;;
+    prompts)
+      local f org; org=$(env_get ORG_NAME)
+      for f in "$tmp/x"/prompts/*.md; do
+        [ -f "$f" ] || continue
+        ORG="$org" python3 -c 'import os,sys;p=sys.argv[1];t=open(p).read();o=os.environ.get("ORG","").strip();t=t.replace("{nome do negócio}",o) if o else t;open(p,"w").write(t)' "$f"
+      done ;;
+  esac
+  [ "$DRY" = 1 ] && { rm -rf "$tmp"; ok "(dry-run) add-on $id validado; nada foi gravado"; return 0; }
+  # Só depois de aplicar com sucesso: grava a versão instalada. Igual à que já existe? Nada muda.
   dest="$BASE/addons/$id"; mkdir -p "$BASE/addons"
+  if [ -d "$dest" ] && diff -rq "$tmp/x" "$dest" >/dev/null 2>&1; then
+    rm -rf "$tmp"; ok "add-on $id $versao já estava instalado; nada mudou"; return 0
+  fi
   if [ -d "$dest" ]; then   # reinstalar não perde o que a pessoa editou (ex.: prompts preenchidos)
     mv "$dest" "$BASE/addons/.$id-$(date +%Y%m%d-%H%M%S)"; info "versão anterior guardada em $BASE/addons/.$id-<data>"
   fi
   cp -R "$tmp/x" "$dest"; chmod -R go-rwx "$dest"; rm -rf "$tmp"
-  case "$tipo" in
-    crm-template)
-      ls "$dest"/templates/*.rb >/dev/null 2>&1 || morrer "pacote sem templates"
-      local wa ag t
-      perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" "$(env_get TRACKING_WHATSAPP)"
-      perguntar ag "Links de agendamento (cal.com/..., separados por vírgula; Enter pula)" ""
-      [ -n "$wa" ] && env_set TRACKING_WHATSAPP "$wa"
-      for t in "$dest"/templates/*.rb; do
-        rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3
-      done ;;
-    prompts)
-      local f org; org=$(env_get ORG_NAME)
-      for f in "$dest"/prompts/*.md; do
-        [ -f "$f" ] || continue
-        ORG="$org" python3 -c 'import os,sys;p=sys.argv[1];t=open(p).read();o=os.environ.get("ORG","").strip();t=t.replace("{nome do negócio}",o) if o else t;open(p,"w").write(t)' "$f"
-        ok "prompt pronto: $f"
-      done
-      [ -f "$dest/LEIA-ME.md" ] && info "Passo a passo: $dest/LEIA-ME.md" ;;
-    skills)
-      aviso "Este pacote é para o seu computador, não para a VPS: abra o zip no computador e rode scripts/instalar.sh."
-      rm -rf "$dest"; return ;;
-    *) morrer "tipo de add-on desconhecido: $tipo" ;;
-  esac
+  [ "$tipo" = prompts ] && { local f; for f in "$dest"/prompts/*.md; do [ -f "$f" ] && ok "prompt pronto: $f"; done; [ -f "$dest/LEIA-ME.md" ] && info "Passo a passo: $dest/LEIA-ME.md"; }
   echo "Add-on $id $versao instalado ($(date +%d/%m/%Y))" >> "$RESUMO"
   ok "add-on $id instalado"
 }
@@ -553,16 +598,18 @@ addon() {
 }
 
 atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar nada nem apagar dados
-  local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v
+  local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v falhas=()
   [ -d "$D" ] && stack_existe evocrm || morrer "nenhum CRM instalado por este wizard nesta VPS"
   cabecalho "Atualizar para as versões do wizard"
+  cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)"
   mesclar_env "$D/env.example"
   while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; k=${l%%=*}; v=${l#*=}; env_set "$k" "$v"; done < "$D/images.env"
-  ok "versões gravadas no $ENVF"
-  deploy_portainer evocrm "$D/stacks/evocrm.yaml"
-  deploy_portainer evolution_go "$D/stacks/evolution-go.yaml"
-  stack_existe evocrm_mcp && deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"
-  stack_existe evoflow_jornadas && deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml"
+  ok "versões gravadas no $ENVF (cópia do anterior ao lado)"
+  deploy_portainer evocrm "$D/stacks/evocrm.yaml" || falhas+=(evocrm)
+  deploy_portainer evolution_go "$D/stacks/evolution-go.yaml" || falhas+=(evolution_go)
+  if stack_existe evocrm_mcp; then deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || falhas+=(evocrm_mcp); fi
+  if stack_existe evoflow_jornadas; then deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml" || falhas+=(evoflow_jornadas); fi
+  [ ${#falhas[@]} = 0 ] || morrer "atualização parcial: falhou ${falhas[*]}. As outras stacks já estão na versão nova; rode britto-wizard atualizar de novo."
   ok "atualização enviada; acompanhe com: britto-wizard status"
 }
 
@@ -601,9 +648,9 @@ case "${1:-}" in
   ""|instalar)
     preparar_servidor
     passo_portainer
-    if stack_existe evocrm && [ "$DRY" != 1 ]; then ok "CRM já instalado (stack evocrm): pulando o passo 2."; CRM_ID=$(env_get BRITTO_CRM)
+    if stack_existe evocrm && [ "$DRY" != 1 ]; then ok "CRM já instalado (stack evocrm): pulando o passo 2."; CRM_ID=$(env_get BRITTO_CRM); retomar_crm
     else passo_crm; fi
-    passo_mcp   # núcleo: CRM + WhatsApp + MCP. Rodar de novo só atualiza o conector, sem trocar a senha.
+    passo_mcp || morrer "o conector MCP não ficou pronto; corrija e rode britto-wizard mcp"   # núcleo: CRM + WhatsApp + MCP
     cabecalho "Add-ons (opcionais)"
     info "Dá para ligar depois a qualquer momento: britto-wizard addon"
     if stack_existe docuseal; then ok "DocuSeal já instalado"; else confirmar "Instalar a assinatura eletrônica (DocuSeal)?" && passo_docuseal; fi

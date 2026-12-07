@@ -60,7 +60,8 @@ if [ "${VERIFICAR_FUNIL:-0}" = 1 ]; then
 else
   checa "núcleo sem funil pronto (o workshop monta pelo prompt)" '[ "$(v pipelines)" = 0 ]'
 fi
-if [ -n "${COMPARAR_COM:-}" ] && [ -f "$COMPARAR_COM" ]; then
+if [ -n "${COMPARAR_COM:-}" ]; then
+  [ -f "$COMPARAR_COM" ] || { echo "✘ COMPARAR_COM aponta para um arquivo que não existe: $COMPARAR_COM"; exit 1; }
   checa "rodar de novo não duplicou nada (mesmos números)" '[ "$(cat "$COMPARAR_COM")" = "$J" ]'
 fi
 

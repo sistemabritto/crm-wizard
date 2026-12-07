@@ -83,10 +83,12 @@ ActiveRecord::Base.transaction do
                                   pipeline_type: 'custom', visibility: :public, is_active: true)
       created[:pipelines] += 1
     end
-    pd[:stages].each_with_index do |(name, color, type, desc), i|
+    pd[:stages].each do |(name, color, type, desc)|
       next if pipeline.pipeline_stages.exists?(name: name)
 
-      pipeline.pipeline_stages.create!(name: name, color: color, stage_type: type, position: i + 1,
+      # Pipeline que já existia (criado à mão ou ao vivo no workshop): as etapas novas entram no fim, sem colidir posição.
+      position = (pipeline.pipeline_stages.maximum(:position) || 0) + 1
+      pipeline.pipeline_stages.create!(name: name, color: color, stage_type: type, position: position,
                                        automation_rules: desc.present? ? { 'description' => desc } : {})
       created[:stages] += 1
     end
