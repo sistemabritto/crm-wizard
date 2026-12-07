@@ -71,12 +71,15 @@ executar() { # executar "descrição" comando...
 }
 
 env_get() { [ -f "$ENVF" ] && grep -m1 "^$1=" "$ENVF" | cut -d= -f2- || true; }
-env_set() { # env_set CHAVE valor
-  local k=$1 v=$2 tmp; tmp=$(mktemp)
+env_set() { # env_set CHAVE valor  (devolve erro se não conseguir gravar)
+  local k=$1 v=$2 tmp rc=0; tmp=$(mktemp) || return 1
   if grep -q "^$k=" "$ENVF" 2>/dev/null; then
-    awk -v k="$k" -v v="$v" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' "$ENVF" > "$tmp"
-  else cat "$ENVF" > "$tmp" 2>/dev/null; echo "$k=$v" >> "$tmp"; fi
-  cat "$tmp" > "$ENVF"; rm -f "$tmp"; chmod 600 "$ENVF"
+    awk -v k="$k" -v v="$v" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' "$ENVF" > "$tmp" || rc=1
+  else { cat "$ENVF" 2>/dev/null; echo "$k=$v"; } > "$tmp" || rc=1; fi
+  [ "$rc" = 0 ] && { cat "$tmp" > "$ENVF" || rc=1; }
+  rm -f "$tmp"; chmod 600 "$ENVF" 2>/dev/null
+  [ "$rc" = 0 ] || erro "não consegui gravar $k no $ENVF"
+  return "$rc"
 }
 
 gerar_segredos() { # preenche __GERAR_*__ do .env sem imprimir nada
@@ -471,22 +474,23 @@ RB
   [ ${#pass} -ge 16 ] || { erro "não consegui gerar a senha do conector"; return 1; }
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())') \
     && [ -n "$hash" ] || { erro "não consegui gerar a senha do conector"; return 1; }
+  # A senha vai para o resumo ANTES de trocar os segredos: se algo falhar depois, ela não se perde.
+  { echo "Conector MCP: https://$host/mcp  ($(date "+%d/%m/%Y %H:%M"); vale a senha mais recente deste resumo)"; echo "  senha do conector: $pass"
+    echo "  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp"
+    echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
+    echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO" \
+    || { erro "não consegui gravar a senha nova em $RESUMO; nada foi trocado"; return 1; }
   # Docker não troca segredo em uso: tira o conector, troca os segredos e sobe de novo.
   if stack_existe evocrm_mcp; then
-    docker stack rm evocrm_mcp >/dev/null || { erro "não consegui parar o conector para trocar a senha"; return 1; }
+    docker stack rm evocrm_mcp >/dev/null || { erro "não consegui parar o conector; vale a senha anterior (ignore a última do resumo)"; return 1; }
     esperar "conector parado para trocar a senha" 120 bash -c '! docker service ls --format "{{.Name}}" | grep -qx evocrm_mcp_mcp' \
-      || { erro "o conector não parou; a senha antiga continua valendo"; return 1; }
+      || { erro "o conector não parou; vale a senha anterior (ignore a última do resumo)"; return 1; }
   fi
   docker secret rm britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 || true
   printf '%s' "$tok" | docker secret create britto_mcp_crm_token - >/dev/null \
     && printf '%s' "$hash" | docker secret create britto_mcp_pass_scrypt - >/dev/null \
     || { erro "não consegui gravar os segredos do conector; o conector está parado. Rode: britto-wizard mcp --nova-senha"; return 1; }
   ok "segredos do conector gravados"
-  # A senha vai para o resumo junto com os segredos: se o deploy falhar, "britto-wizard mcp" sobe com esta mesma senha.
-  { echo "Conector MCP: https://$host/mcp  ($(date +%d/%m/%Y); senhas anteriores do conector perderam a validade)"; echo "  senha do conector: $pass"
-    echo "  Claude (web/desktop): Configurações > Conectores > Adicionar conector personalizado > https://$host/mcp"
-    echo "  Claude Code: claude mcp add --transport http --scope user crm https://$host/mcp"
-    echo "  Codex: em ~/.codex/config.toml: [mcp_servers.crm] url = \"https://$host/mcp\"  (login OAuth no 1º uso)"; echo; } >> "$RESUMO"
   deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" \
     || { erro "o conector não subiu; a senha nova já está em $RESUMO. Rode: britto-wizard mcp (veja: docker service logs evocrm_mcp_mcp)"; return 1; }
   ok "conector instalado; senha e comandos em $RESUMO"
@@ -605,7 +609,7 @@ PY
         rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3
         [ "${PIPESTATUS[0]}" = 0 ] || { rm -rf "$tmp"; morrer "o add-on $id falhou no CRM e nada foi gravado (detalhes em $BASE/wizard.log)"; }
       done
-      [ -n "$wa" ] && [ "$DRY" != 1 ] && env_set TRACKING_WHATSAPP "$wa" ;;
+      if [ -n "$wa" ] && [ "$DRY" != 1 ]; then env_set TRACKING_WHATSAPP "$wa" || { rm -rf "$tmp"; morrer "o add-on foi aplicado, mas o WhatsApp não foi gravado no .env"; }; fi ;;
     prompts)
       local f org; org=$(env_get ORG_NAME)
       for f in "$tmp/x"/prompts/*.md; do
@@ -646,7 +650,7 @@ atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar
   cabecalho "Atualizar para as versões do wizard"
   cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)" || morrer "não consegui guardar uma cópia do $ENVF; nada foi alterado"
   mesclar_env "$D/env.example"
-  while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; k=${l%%=*}; v=${l#*=}; env_set "$k" "$v"; done < "$D/images.env"
+  while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; k=${l%%=*}; v=${l#*=}; env_set "$k" "$v" || morrer "não consegui gravar $k; o .env anterior está na cópia ao lado"; done < "$D/images.env"
   ok "versões gravadas no $ENVF (cópia do anterior ao lado)"
   deploy_portainer evocrm "$D/stacks/evocrm.yaml" || falhas+=(evocrm)
   deploy_portainer evolution_go "$D/stacks/evolution-go.yaml" || falhas+=(evolution_go)
@@ -690,7 +694,7 @@ case "${1:-}" in
   jornadas) passo_jornadas ;;                       # atalho antigo de "addon jornadas"
   ""|instalar)
     preparar_servidor
-    passo_portainer
+    passo_portainer || morrer "o passo do Portainer falhou"
     if stack_existe evocrm && [ "$DRY" != 1 ]; then ok "CRM já instalado (stack evocrm): pulando o passo 2."; CRM_ID=$(env_get BRITTO_CRM); retomar_crm
     else passo_crm; fi
     passo_mcp || morrer "o conector MCP não ficou pronto; corrija e rode britto-wizard mcp"   # núcleo: CRM + WhatsApp + MCP
@@ -698,7 +702,9 @@ case "${1:-}" in
     info "Dá para ligar depois a qualquer momento: britto-wizard addon"
     falhou=()
     if stack_existe docuseal; then ok "DocuSeal já instalado"; elif confirmar "Instalar a assinatura eletrônica (DocuSeal)?"; then passo_docuseal || falhou+=(DocuSeal); fi
-    if stack_existe evoflow_jornadas; then ok "Jornadas já ligadas"; elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
+    if stack_existe evoflow_jornadas && [ "$(env_get MCP_JORNADAS_ENABLED)" = true ]; then ok "Jornadas já ligadas"
+    elif stack_existe evoflow_jornadas; then aviso "a ligação das Jornadas não terminou da última vez: retomando"; passo_jornadas || falhou+=(Jornadas)
+    elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
     final
     [ ${#falhou[@]} = 0 ] || morrer "o núcleo está pronto, mas falhou: ${falhou[*]}. Rode britto-wizard addon <nome> para tentar de novo." ;;
   *) sed -n '9,20p' "$0" ;;
