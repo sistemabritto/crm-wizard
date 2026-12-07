@@ -462,8 +462,11 @@ passo_mcp() {
   # um com as permissões dele. Rodar de novo devolve o mesmo token.
   cat > "$BASE/.t.rb" <<'RB'
 u = User.order(:created_at).first
+# o dono da instalação: o token do conector leva todas as permissões (as ferramentas do conector limitam o uso)
+escopos = (ResourceActionsConfig.all_permission_keys rescue Array(u&.all_permissions)).join(',')
 t = u && u.access_tokens.find_by(name: 'Conector MCP')
-t ||= u && u.access_tokens.create!(name: 'Conector MCP', scopes: Array(u.all_permissions).join(','))
+t ||= u && u.access_tokens.create!(name: 'Conector MCP', scopes: escopos)
+t.update!(scopes: escopos) if t && !t.has_scope?('contacts.read')
 puts t&.token
 RB
   local i; for i in $(seq 1 20); do   # logo depois de fechar o cadastro o CRM está reiniciando: espera até 5 min
