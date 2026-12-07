@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ##
 ##                              BRITTO WIZARD · Sistema Britto                       ##
-##   Instalador do evo-jud-crm (e próximos CRMs de nicho) em VPS Ubuntu 24.04.       ##
+##   Instalador do evo-britto-crm (CRM + WhatsApp + MCP) em VPS Ubuntu 24.04.        ##
 ##   Fork do SetupOrion (MIT) da OrionDesign: estrutura, Traefik + Portainer e o     ##
 ##   deploy via API do Portainer vêm de lá. Créditos: github.com/oriondesign2015     ##
 ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ##
 #
-# Uso:  britto-wizard              fluxo completo (pula o que já estiver feito)
-#       britto-wizard status       situação das stacks e endereços
-#       britto-wizard template     aplica o template de nicho no CRM
-#       britto-wizard fechar       fecha o cadastro público do CRM
-#       britto-wizard mcp          instala/atualiza o conector MCP
-#       britto-wizard docuseal     instala a assinatura eletrônica
-#       britto-wizard jornadas     liga a execução das Jornadas (Kafka + Temporal + worker; 8 GB+ de RAM)
-#       britto-wizard resumo       mostra o resumo da instalação
+# Uso:  britto-wizard                    fluxo completo (pula o que já estiver feito; pode rodar de novo)
+#       britto-wizard status             situação das stacks e endereços
+#       britto-wizard atualizar          aplica as versões novas fixadas no wizard (CRM, WhatsApp, MCP)
+#       britto-wizard mcp                instala/atualiza o conector MCP (mantém a senha)
+#       britto-wizard mcp --nova-senha   troca a senha do conector
+#       britto-wizard fechar             fecha o cadastro público do CRM
+#       britto-wizard addon              lista os add-ons
+#       britto-wizard addon <pacote.zip|URL>   instala um add-on (funil, agentes...) recebido na área de acesso
+#       britto-wizard addon jornadas     liga a execução das Jornadas (Kafka + Temporal + worker; 8 GB+ de RAM)
+#       britto-wizard addon docuseal     instala a assinatura eletrônica
+#       britto-wizard resumo             mostra o resumo da instalação
 #
 # Variáveis úteis: BRITTO_DRY_RUN=1 (só valida e renderiza, não instala nada)
 #                  BRITTO_TESTE_LEVE=1 (instala infra, bancos e WhatsApp; pula o CRM: teste em máquina pequena)
@@ -25,7 +28,7 @@ BASE=${BRITTO_BASE:-/opt/britto}
 ENVF=$BASE/.env
 RESUMO=$BASE/RESUMO.txt
 DRY=${BRITTO_DRY_RUN:-0}
-CRM_ID=""           # definido no passo 2 (ex.: evo-jud-crm)
+CRM_ID=""           # definido no passo 2 (ex.: evo-britto-crm)
 
 verde="\e[92m"; verde2="\e[32m"; branco="\e[97m"; amarelo="\e[93m"; vermelho="\e[91m"; cinza="\e[90m"; reset="\e[0m"
 
@@ -164,7 +167,7 @@ preparar_servidor() {
   info "CPU: $cpu ($(nproc) vCPU)"
   if grep -qw avx2 /proc/cpuinfo; then ok "CPU com AVX2"
   else aviso "CPU sem AVX2 (comum na Database Mart: Xeon E3 v2). Sem problema: o ClickHouse fica fixo na 26.3 LTS, que roda sem AVX2."; fi
-  [ "$ram" -ge 7 ] && ok "RAM: ${ram} GB" || aviso "RAM: ${ram} GB. O evo-jud-crm completo pede 8 GB (mínimo 4 GB com swap)."
+  [ "$ram" -ge 7 ] && ok "RAM: ${ram} GB" || aviso "RAM: ${ram} GB. O CRM completo pede 8 GB (mínimo 4 GB com swap)."
   [ "$disco" -ge 40 ] && ok "Disco livre: ${disco} GB" || aviso "Disco livre: ${disco} GB (recomendado 40 GB+)."
   IP=$(ip_publico); ok "IP público: $IP"
 
@@ -223,12 +226,10 @@ passo_portainer() {
 }
 
 ## ------------------------------------------------------ passo 2: escolha do CRM
+# O evo-jud-crm saiu do menu em 07/12/2026 (substituído pelo evo-britto-crm). A pasta crm/evo-jud-crm continua
+# para as instalações jurídicas que já existem: o wizard usa o BRITTO_CRM gravado no .env delas.
 CRMS=(
-  "evo-jud-crm|Jurídico (escritórios de advocacia)|ativo"
-  "evo-clinic-crm|Clínicas e consultórios|em breve"
-  "evo-store-crm|Lojas e varejo|em breve"
-  "evo-delivery-crm|Delivery e restaurantes|em breve"
-  "evo-service-crm|Serviços online e infoprodutos|em breve"
+  "evo-britto-crm|Serviços, infoprodutos e quem vende pelo WhatsApp|ativo"
 )
 
 passo_crm() {
@@ -242,16 +243,16 @@ passo_crm() {
   done
   echo; perguntar esc "Escolha" "1"
   c=${CRMS[$((esc - 1))]:-}; IFS='|' read -r id nome st <<<"$c"
-  [ "$st" = ativo ] || morrer "$id ainda não está disponível. Por enquanto: evo-jud-crm."
+  [ -n "$id" ] && [ "$st" = ativo ] || morrer "Opção inválida."
   CRM_ID=$id; env_set BRITTO_CRM "$CRM_ID"
-  instalar_evo_jud
+  instalar_crm
 }
 
-instalar_evo_jud() {
-  local D="$WIZ_DIR/crm/evo-jud-crm" dom
-  cabecalho "Passo 2 · evo-jud-crm · dados da instalação"
+instalar_crm() {
+  local D="$WIZ_DIR/crm/$CRM_ID" dom
+  cabecalho "Passo 2 · $CRM_ID · dados da instalação"
   mesclar_env "$D/env.example"; mesclar_env "$D/images.env"; mesclar_env "$WIZ_DIR/infra/images.env"
-  local org; perguntar org "Nome do escritório" "$(env_get ORG_NAME | sed 's/^Meu Escritório$//')"; env_set ORG_NAME "${org:-Escritório}"
+  local org; perguntar org "Nome do negócio" "$(env_get ORG_NAME | sed -E 's/^Meu (Escritório|Negócio)$//')"; env_set ORG_NAME "${org:-Meu Negócio}"
   dom=$(env_get HOST_PORTAINER | sed 's/^portainer\.//'); [[ "$dom" == *exemplo* ]] && dom=""
   perguntar dom "Domínio base (ex.: seudominio.com.br)" "$dom"
   local k p v
@@ -269,9 +270,9 @@ instalar_evo_jud() {
 
   for k in HOST_CRM HOST_API_CRM HOST_WHATSAPP; do checar_dns "$(env_get "$k")"; done
 
-  cabecalho "Passo 2 · evo-jud-crm · instalando"
-  mkdir -p "$BASE/crm/evo-jud-crm/processor-patch"
-  cp "$D/processor-patch/sitecustomize.py" "$BASE/crm/evo-jud-crm/processor-patch/" && ok "patch de áudio do processor"
+  cabecalho "Passo 2 · $CRM_ID · instalando"
+  mkdir -p "$BASE/crm/$CRM_ID/processor-patch"
+  cp "$D/processor-patch/sitecustomize.py" "$BASE/crm/$CRM_ID/processor-patch/" && ok "patch de áudio do processor"
   local s
   for s in pgvector postgres evocrm evolution-go; do volumes_de "$D/stacks/$s.yaml"; done
   stack_existe pgvector || deploy_portainer pgvector "$D/stacks/pgvector.yaml" || morrer "falha no deploy do pgvector"
@@ -358,7 +359,7 @@ primeira_conta() {
   done
   ok "conta criada"
   configurar_whatsapp
-  aplicar_template
+  [ "$CRM_ID" = evo-jud-crm ] && aplicar_template   # instalações jurídicas antigas mantêm o template no núcleo
   fechar_cadastro
 }
 
@@ -378,7 +379,7 @@ aplicar_template() {
   info "É idempotente: não apaga nem sobrescreve nada que já exista."
   ls "$D/templates/"*.rb >/dev/null 2>&1 || { aviso "sem templates para este CRM"; return; }
   echo; for t in "$D"/templates/*.rb; do echo -e "   ${verde}•${reset} $(basename "$t" .rb)"; done; echo
-  perguntar t "Template (ou 'nenhum')" "juridico"
+  perguntar t "Template (ou 'nenhum')" "$(basename "$(ls "$D"/templates/*.rb | head -1)" .rb)"
   [ "$t" = nenhum ] && return
   [ -f "$D/templates/$t.rb" ] || morrer "template $t não encontrado"
   perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" ""
@@ -402,11 +403,19 @@ passo_mcp() {
   perguntar host "Domínio do conector" "$(env_get HOST_MCP | grep -v exemplo || echo "mcp.$(env_get HOST_CRM | sed 's/^crm\.//')")"
   env_set HOST_MCP "$host"; checar_dns "$host"
   [ "$DRY" = 1 ] && { deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"; return; }
+  if docker secret inspect britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 && [ "${1:-}" != --nova-senha ]; then
+    # Rodar de novo não troca a senha: só atualiza a versão do conector (idempotente).
+    volumes_de "$D/stacks/evocrm-mcp.yaml"
+    deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" && ok "conector atualizado; a senha continua a mesma (troca: britto-wizard mcp --nova-senha)"
+    return
+  fi
   printf 'u = User.where.not(type: %%w[AgentBot]).order(:created_at).first\nputs u&.access_token&.token\n' > "$BASE/.t.rb"
   tok=$(rails_runner "$BASE/.t.rb" | tail -1); rm -f "$BASE/.t.rb"
   [ ${#tok} -ge 16 ] || morrer "não consegui ler o token de acesso do administrador no CRM"
   pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
   hash=$(PW="$pass" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.scrypt(os.environ["PW"].encode(),salt=s,n=16384,r=8,p=1,dklen=64).hex())')
+  # O serviço usa os segredos: tira a stack antes de trocar (docker não remove segredo em uso).
+  stack_existe evocrm_mcp && { docker stack rm evocrm_mcp >/dev/null; esperar "conector parado para trocar a senha" 120 bash -c '! docker service ls --format "{{.Name}}" | grep -qx evocrm_mcp_mcp'; }
   docker secret rm britto_mcp_crm_token britto_mcp_pass_scrypt >/dev/null 2>&1 || true
   printf '%s' "$tok" | docker secret create britto_mcp_crm_token - >/dev/null && ok "segredo do token do CRM"
   printf '%s' "$hash" | docker secret create britto_mcp_pass_scrypt - >/dev/null && ok "segredo da senha do conector"
@@ -455,6 +464,104 @@ passo_docuseal() {
   echo "DocuSeal: https://$host  (crie o admin no 1º acesso; webhook submission.completed → conector MCP /webhooks/docuseal)" >> "$RESUMO"
 }
 
+## ---------------------------------------------------------------------- add-ons
+# Núcleo grátis: CRM + WhatsApp + conector MCP. O resto entra como add-on:
+#   - embutidos neste repositório: jornadas, docuseal;
+#   - pacotes recebidos na área de acesso (.zip com addon.json): funil pronto, agentes, etc.
+# Um pacote é idempotente: instalar de novo não duplica nem apaga nada.
+addon_lista() {
+  cabecalho "Add-ons"
+  echo -e "   ${verde}jornadas${reset}   Jornadas e Campanhas executando (Kafka + Temporal; 8 GB+ de RAM)   britto-wizard addon jornadas"
+  echo -e "   ${verde}docuseal${reset}   Assinatura eletrônica                                          britto-wizard addon docuseal"
+  echo -e "   ${verde}funil${reset}      Funil pronto: 9 fases, etiquetas dos 3 chips, campos, opt-out    britto-wizard addon funil"
+  echo -e "   ${verde}<pacote>${reset}   Pacote da área de acesso (agentes, skills...)                  britto-wizard addon /caminho/pacote.zip"
+  echo
+  if ls -d "$BASE"/addons/*/ >/dev/null 2>&1; then
+    info "Instalados nesta VPS:"
+    local d; for d in "$BASE"/addons/*/; do
+      python3 -c 'import json,sys;a=json.load(open(sys.argv[1]));print("     ",a["id"],a.get("versao",""),"·",a.get("nome",""))' "$d/addon.json" 2>/dev/null
+    done
+  else info "Nenhum pacote instalado ainda."; fi
+}
+
+addon_pacote() { # addon_pacote arquivo.zip|URL
+  local origem=$1 tmp zip id tipo nome versao dest
+  tmp=$(mktemp -d); zip="$tmp/pacote.zip"
+  if [ -f "$WIZ_DIR/addons/$origem/addon.json" ]; then   # add-on que já vem no wizard (ex.: funil)
+    mkdir -p "$tmp/x"; cp -R "$WIZ_DIR/addons/$origem/." "$tmp/x/"
+  elif [[ "$origem" =~ ^https:// ]]; then
+    curl -fsSL --max-time 120 -o "$zip" "$origem" || { rm -rf "$tmp"; morrer "não consegui baixar o pacote"; }
+  else
+    [ -f "$origem" ] || { rm -rf "$tmp"; morrer "arquivo $origem não encontrado"; }
+    cp "$origem" "$zip"
+  fi
+  if [ -f "$zip" ]; then
+    # Recusa caminho absoluto, com .. ou link simbólico dentro do zip antes de extrair.
+    python3 - "$zip" <<'PY' || { rm -rf "$tmp"; morrer "pacote inválido (caminho inseguro dentro do zip)"; }
+import sys, zipfile, stat
+z = zipfile.ZipFile(sys.argv[1])
+for i in z.infolist():
+    n = i.filename
+    if n.startswith("/") or ".." in n.split("/") or stat.S_ISLNK(i.external_attr >> 16):
+        sys.exit(1)
+PY
+    python3 -c 'import sys,zipfile;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "$tmp/x" || { rm -rf "$tmp"; morrer "pacote corrompido"; }
+  fi
+  [ -f "$tmp/x/addon.json" ] || { rm -rf "$tmp"; morrer "pacote sem addon.json"; }
+  read -r id tipo versao nome < <(python3 -c 'import json,sys,re;a=json.load(open(sys.argv[1]));i=a["id"];assert re.fullmatch(r"[a-z0-9-]{2,40}",i);print(i,a["tipo"],a.get("versao","0"),a.get("nome",i))' "$tmp/x/addon.json") \
+    || { rm -rf "$tmp"; morrer "addon.json inválido"; }
+  cabecalho "Add-on · $nome ($versao)"
+  dest="$BASE/addons/$id"; mkdir -p "$BASE/addons"; rm -rf "$dest"; cp -R "$tmp/x" "$dest"; chmod -R go-rwx "$dest"; rm -rf "$tmp"
+  case "$tipo" in
+    crm-template)
+      ls "$dest"/templates/*.rb >/dev/null 2>&1 || morrer "pacote sem templates"
+      local wa ag t
+      perguntar wa "WhatsApp comercial com DDI (ex.: 5571999999999; Enter pula)" "$(env_get TRACKING_WHATSAPP)"
+      perguntar ag "Links de agendamento (cal.com/..., separados por vírgula; Enter pula)" ""
+      [ -n "$wa" ] && env_set TRACKING_WHATSAPP "$wa"
+      for t in "$dest"/templates/*.rb; do
+        rails_runner "$t" "BRITTO_ORG_NAME=$(env_get ORG_NAME)" "BRITTO_WHATSAPP=$wa" "BRITTO_SCHEDULING_URLS=$ag" "BRITTO_DRY_RUN=$DRY" | tail -3
+      done ;;
+    prompts)
+      local f org; org=$(env_get ORG_NAME)
+      for f in "$dest"/prompts/*.md; do
+        [ -f "$f" ] || continue
+        ORG="$org" python3 -c 'import os,sys;p=sys.argv[1];t=open(p).read();o=os.environ.get("ORG","").strip();t=t.replace("{nome do negócio}",o) if o else t;open(p,"w").write(t)' "$f"
+        ok "prompt pronto: $f"
+      done
+      [ -f "$dest/LEIA-ME.md" ] && info "Passo a passo: $dest/LEIA-ME.md" ;;
+    skills)
+      aviso "Este pacote é para o seu computador, não para a VPS: abra o zip no computador e rode scripts/instalar.sh."
+      rm -rf "$dest"; return ;;
+    *) morrer "tipo de add-on desconhecido: $tipo" ;;
+  esac
+  echo "Add-on $id $versao instalado ($(date +%d/%m/%Y))" >> "$RESUMO"
+  ok "add-on $id instalado"
+}
+
+addon() {
+  case "${1:-}" in
+    ""|lista) addon_lista ;;
+    jornadas) passo_jornadas ;;
+    docuseal) IP=$(ip_publico); passo_docuseal ;;
+    *)        IP=$(ip_publico); addon_pacote "$1" ;;
+  esac
+}
+
+atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar nada nem apagar dados
+  local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v
+  [ -d "$D" ] && stack_existe evocrm || morrer "nenhum CRM instalado por este wizard nesta VPS"
+  cabecalho "Atualizar para as versões do wizard"
+  mesclar_env "$D/env.example"
+  while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; k=${l%%=*}; v=${l#*=}; env_set "$k" "$v"; done < "$D/images.env"
+  ok "versões gravadas no $ENVF"
+  deploy_portainer evocrm "$D/stacks/evocrm.yaml"
+  deploy_portainer evolution_go "$D/stacks/evolution-go.yaml"
+  stack_existe evocrm_mcp && deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml"
+  stack_existe evoflow_jornadas && deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml"
+  ok "atualização enviada; acompanhe com: britto-wizard status"
+}
+
 status() {
   cabecalho "Status"
   docker stack ls 2>/dev/null; echo
@@ -480,20 +587,23 @@ IP=""
 case "${1:-}" in
   status)   status ;;
   resumo)   cat "$RESUMO" 2>/dev/null || aviso "sem resumo ainda" ;;
-  template) IP=$(ip_publico); aplicar_template ;;
+  template) IP=$(ip_publico); aplicar_template ;;   # jurídico (instalações antigas)
   fechar)   fechar_cadastro ;;
-  mcp)      IP=$(ip_publico); passo_mcp ;;
-  docuseal) IP=$(ip_publico); passo_docuseal ;;
-  jornadas) passo_jornadas ;;
+  mcp)      IP=$(ip_publico); passo_mcp "${2:-}" ;;
+  addon)    addon "${2:-}" ;;
+  atualizar) atualizar ;;
+  docuseal) IP=$(ip_publico); passo_docuseal ;;    # atalho antigo de "addon docuseal"
+  jornadas) passo_jornadas ;;                       # atalho antigo de "addon jornadas"
   ""|instalar)
     preparar_servidor
     passo_portainer
     if stack_existe evocrm && [ "$DRY" != 1 ]; then ok "CRM já instalado (stack evocrm): pulando o passo 2."; CRM_ID=$(env_get BRITTO_CRM)
     else passo_crm; fi
-    cabecalho "Extras"
-    confirmar "Instalar o conector MCP (Claude, ChatGPT/Codex)?" && passo_mcp
-    confirmar "Instalar a assinatura eletrônica (DocuSeal)?" && passo_docuseal
-    confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?" && passo_jornadas
+    passo_mcp   # núcleo: CRM + WhatsApp + MCP. Rodar de novo só atualiza o conector, sem trocar a senha.
+    cabecalho "Add-ons (opcionais)"
+    info "Dá para ligar depois a qualquer momento: britto-wizard addon"
+    if stack_existe docuseal; then ok "DocuSeal já instalado"; else confirmar "Instalar a assinatura eletrônica (DocuSeal)?" && passo_docuseal; fi
+    if stack_existe evoflow_jornadas; then ok "Jornadas já ligadas"; else confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?" && passo_jornadas; fi
     final ;;
   *) sed -n '9,20p' "$0" ;;
 esac

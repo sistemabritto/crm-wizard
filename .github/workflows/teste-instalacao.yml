@@ -1,5 +1,6 @@
-# Instalação real e completa do evo-jud-crm numa VM Ubuntu 24.04 descartável do GitHub,
-# pelo comando oficial (curl), seguida da verificação ponta a ponta. Só roda manualmente.
+# Instalação real e completa do evo-britto-crm numa VM Ubuntu 24.04 descartável do GitHub, pelo comando
+# oficial (curl), seguida de: verificação ponta a ponta, add-on funil e uma SEGUNDA execução do wizard para
+# provar que rodar de novo não quebra nem duplica nada. Só roda manualmente.
 name: teste-instalacao
 on: workflow_dispatch
 permissions:
@@ -7,7 +8,9 @@ permissions:
 jobs:
   instalar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
+    env:
+      BRITTO_REF: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Máquina
@@ -20,20 +23,37 @@ jobs:
           df -h /
       - name: DNS de teste
         run: echo "127.0.0.1 portainer.teste.local crm.teste.local api-crm.teste.local whatsapp.teste.local mcp.teste.local assinatura.teste.local" | sudo tee -a /etc/hosts
-      - name: Rodar o Britto Wizard (comando oficial)
+      - name: 1ª execução do Britto Wizard (comando oficial)
         run: |
           set +e
-          sudo timeout 75m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-completo.txt > wizard.out 2>&1
+          sudo BRITTO_REF="$BRITTO_REF" timeout 80m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-completo.txt > wizard.out 2>&1
           rc=$?; echo "saída do wizard: $rc"
-          # Só as linhas de status (sem senhas do RESUMO)
           sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard.out | grep -E '✔|✘|!  |Pronto' || true
           exit $rc
-      - name: Verificar a instalação
+      - name: Verificar o núcleo (CRM + WhatsApp + MCP)
         run: sudo bash tests/verificar.sh
+      - name: Add-on funil
+        run: |
+          sudo britto-wizard addon funil < tests/respostas-addon-funil.txt 2>&1 | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E '✔|✘|aplicado|!' || true
+          sudo britto-wizard addon funil < tests/respostas-addon-funil.txt 2>&1 | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E 'aplicado' || true
+          sudo VERIFICAR_FUNIL=1 bash tests/verificar.sh
+          sudo cp /tmp/britto-dados.json /tmp/antes.json
+          sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}' | sudo tee /tmp/senha-mcp-antes.txt
+      - name: 2ª execução do Britto Wizard (idempotência)
+        run: |
+          set +e
+          sudo BRITTO_REF="$BRITTO_REF" timeout 30m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-reexecucao.txt > wizard2.out 2>&1
+          rc=$?; echo "saída do wizard: $rc"
+          sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard2.out | grep -E '✔|✘|!  |Pronto|pulando|já' || true
+          exit $rc
+      - name: Verificar depois da 2ª execução
+        run: |
+          sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
+          [ "$(sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}')" = "$(cat /tmp/senha-mcp-antes.txt)" ] && echo "✔ senha do MCP mantida" || { echo "✘ senha do MCP trocada"; exit 1; }
       - name: Diagnóstico (se falhar)
         if: always()
         run: |
           sudo docker service ls || true
           for s in $(sudo docker service ls --format '{{.Name}}'); do echo "== $s"; sudo docker service ps "$s" --no-trunc --format '{{.CurrentState}} {{.Error}}' | head -3; done
-          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
+          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
           sudo tail -60 /opt/britto/wizard.log | sed -E 's/(senha|password|token|secret)[^ ]*/\1=***/Ig' || true

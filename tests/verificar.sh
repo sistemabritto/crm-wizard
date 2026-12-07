@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Verificação pós-instalação (usada no GitHub Actions). Sai != 0 se algo falhar.
+# Verificação pós-instalação do evo-britto-crm (usada no GitHub Actions). Sai != 0 se algo falhar.
+# VERIFICAR_FUNIL=1 confere o add-on funil; COMPARAR_COM=arquivo.json confere que nada duplicou.
 set -u
 falhas=0
 checa() { if eval "$2"; then echo "✔ $1"; else echo "✘ $1"; falhas=$((falhas + 1)); fi; }
@@ -26,13 +27,15 @@ checa "cadastro público FECHADO (register = 403)" '[ "$(code -X POST -H "Conten
 echo "== dados do CRM"
 C=$(docker ps -q -f name=^evocrm_evocrm_crm\\. | head -1)
 cat > /tmp/v.rb <<'RB'
-P = ['Comercial', 'Pós-venda e processos', 'Prazos e publicações']
-L = %w[aguardando-retorno bot-pausado cliente-ativo documento-recebido equipe fora-do-escopo opt-out prioridade-humano origem-meta origem-google origem-site origem-instagram origem-postiz origem-openreply]
-A = %w[area_juridica cidade_uf urgencia_prazo documentos_pendentes consentimento_lgpd nao_contatar nome_completo tipo_pessoa cpf_cnpj processos]
+P = ['Comercial', 'Pós-venda']
+L = %w[chip-prospeccao chip-comercial chip-pos-venda lead-quente lead-morno lead-frio aguardando-retorno bot-pausado prioridade-humano equipe opt-out origem-meta origem-google origem-site origem-instagram origem-indicacao]
+A = %w[servico_interesse prazo_necessidade decisor temperatura ultima_compra intervalo_recompra_dias optin_em nao_contatar]
 puts({ usuarios: User.where.not(type: 'AgentBot').count, pipelines: Pipeline.where(name: P).count,
+       pipelines_total: Pipeline.count,
        etapas: PipelineStage.joins(:pipeline).where(pipelines: { name: P }).count, etiquetas: Label.where(title: L).count,
+       etiquetas_total: Label.count,
        campos: CustomAttributeDefinition.where(attribute_key: A).count,
-       macros: Macro.where(name: ['Documento recebido', 'Encerrar atendimento']).count,
+       macros: Macro.where(name: ['Assumir atendimento', 'Encerrar atendimento']).count,
        automacoes: AutomationRule.where(name: 'Opt-out · Sair/Parar').count,
        evolution_go_url: GlobalConfigService.load('EVOLUTION_GO_API_URL', nil).present?,
        tracking_reuniao: GlobalConfigService.load('TRACKING_STAGE_MEETING_IDS', nil).present?,
@@ -41,22 +44,32 @@ puts({ usuarios: User.where.not(type: 'AgentBot').count, pipelines: Pipeline.whe
 RB
 docker cp /tmp/v.rb "$C:/tmp/v.rb" >/dev/null
 J=$(docker exec "$C" bundle exec rails runner /tmp/v.rb 2>/dev/null | tail -1); echo "$J"
+echo "$J" > /tmp/britto-dados.json
 v() { python3 -c "import json,sys;print(json.loads(sys.argv[1]).get(sys.argv[2]))" "$J" "$1"; }
 checa "admin criado pelo wizard (>=1 usuário)" '[ "$(v usuarios)" -ge 1 ]'
-checa "3 pipelines do template jurídico" '[ "$(v pipelines)" = 3 ]'
-checa "24 etapas" '[ "$(v etapas)" = 24 ]'
-checa "14 etiquetas do template" '[ "$(v etiquetas)" = 14 ]'
-checa "10 campos do template" '[ "$(v campos)" = 10 ]'
-checa "macros (2) e automação de opt-out (1)" '[ "$(v macros)" = 2 ] && [ "$(v automacoes)" = 1 ]'
 checa "Evolution Go configurado no CRM" '[ "$(v evolution_go_url)" = True ]'
-checa "funil de tráfego configurado (etapa de reunião)" '[ "$(v tracking_reuniao)" = True ]'
-checa "WhatsApp do tracking gravado" '[ "$(v whatsapp)" = 5500000000000 ]'
 checa "ENABLE_ACCOUNT_SIGNUP=false no CRM" '[ "$(v cadastro)" = false ]'
+if [ "${VERIFICAR_FUNIL:-0}" = 1 ]; then
+  checa "add-on funil: 2 pipelines" '[ "$(v pipelines)" = 2 ]'
+  checa "add-on funil: 14 etapas (8 + 6)" '[ "$(v etapas)" = 14 ]'
+  checa "add-on funil: 16 etiquetas" '[ "$(v etiquetas)" = 16 ]'
+  checa "add-on funil: 8 campos" '[ "$(v campos)" = 8 ]'
+  checa "add-on funil: macros (2) e automação de opt-out (1)" '[ "$(v macros)" = 2 ] && [ "$(v automacoes)" = 1 ]'
+  checa "add-on funil: etapa de reunião no tracking" '[ "$(v tracking_reuniao)" = True ]'
+  checa "add-on funil: WhatsApp do tracking gravado" '[ "$(v whatsapp)" = 5500000000000 ]'
+else
+  checa "núcleo sem funil pronto (o workshop monta pelo prompt)" '[ "$(v pipelines)" = 0 ]'
+fi
+if [ -n "${COMPARAR_COM:-}" ] && [ -f "$COMPARAR_COM" ]; then
+  checa "rodar de novo não duplicou nada (mesmos números)" '[ "$(cat "$COMPARAR_COM")" = "$J" ]'
+fi
 
 echo "== arquivos"
 checa ".env com permissão 600" '[ "$(stat -c %a /opt/britto/.env)" = 600 ]'
 checa "RESUMO com permissão 600" '[ "$(stat -c %a /opt/britto/RESUMO.txt)" = 600 ]'
 checa "nenhum segredo sem gerar" '! grep -q __GERAR /opt/britto/.env'
 checa "comando britto-wizard instalado" 'command -v britto-wizard >/dev/null'
+checa "imagens do CRM = as fixadas no wizard" '[ "$(docker service inspect evocrm_evocrm_crm --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}")" = "$(grep -m1 ^IMG_CRM= /opt/britto/.env | cut -d= -f2-)" ]'
+checa "conector MCP na versão 1.0.0" 'docker service inspect evocrm_mcp_mcp --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}" | grep -q evocrm-mcp:1.0.0' 
 
 echo "== resultado: $falhas falha(s)"; exit "$falhas"

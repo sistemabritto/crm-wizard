@@ -2,38 +2,33 @@
 
 # Britto Wizard
 
-Instalador de **CRMs de nicho** com WhatsApp, agentes de IA, funil de tráfego e conector MCP, em uma VPS **Ubuntu 24.04**. Começa pelo **evo-jud-crm** (escritórios de advocacia).
+Instalador do **evo-britto-crm**: CRM com WhatsApp, agentes de IA, funil de tráfego e conector MCP, em uma VPS **Ubuntu 24.04**. **Núcleo grátis:** CRM + WhatsApp + MCP. O resto entra como **add-on**.
 
 Fork do [SetupOrion](https://github.com/oriondesign2015/SetupOrion) (MIT) da **OrionDesign**: a estrutura, o Traefik + Portainer e o deploy de stacks pela API do Portainer vêm de lá. Os scripts originais (`Setup`, `SetupOrion`, `README-SetupOrion.md`) continuam neste repositório e seguem sincronizados. Créditos à OrionDesign.
 
 ## Instalar
 ```bash
 sudo -i
-bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/britto-wizard/main/britto)
+bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 ```
 O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dependências, Docker e Swarm. Depois segue direto pelos passos, sem menu:
 
 1. **Traefik + Portainer**, com HTTPS automático e admin criado sozinho.
-2. **Qual CRM:**
+2. **CRM:** `evo-britto-crm` (serviços, infoprodutos e quem vende pelo WhatsApp). O `evo-jud-crm` saiu do menu em 07/12/2026; as instalações jurídicas que já existem continuam funcionando com `britto-wizard`.
+3. **Instalação:** bancos, CRM completo, WhatsApp, **primeira conta** e fechamento do cadastro público.
+4. **Conector MCP 1.0** (Claude, ChatGPT/Codex), parte do núcleo.
+5. **Add-ons (opcionais):** DocuSeal e Jornadas executando, perguntados no fim; o resto por comando.
 
-   | CRM | Nicho | Situação |
-   |---|---|---|
-   | `evo-jud-crm` | jurídico | disponível |
-   | `evo-clinic-crm` | clínicas | em breve |
-   | `evo-store-crm` | lojas | em breve |
-   | `evo-delivery-crm` | delivery | em breve |
-   | `evo-service-crm` | serviços online | em breve |
+| Add-on | O que faz | Como instalar |
+|---|---|---|
+| `funil` | Pipelines das 9 fases da conversa (Comercial 1 a 6, Pós-venda 7 a 9), etiquetas dos 3 chips e de origem, campos, macros, opt-out e funil de tráfego. No workshop a IA monta isso pelo prompt; o add-on é para quem quer pronto. | `britto-wizard addon funil` |
+| `jornadas` | Jornadas e Campanhas executando (Kafka + Temporal) | `britto-wizard addon jornadas` |
+| `docuseal` | Assinatura eletrônica | `britto-wizard addon docuseal` |
+| pacote `.zip` | Add-on recebido na área de acesso (ex.: agentes SDR e pós-venda) | `britto-wizard addon /caminho/pacote.zip` |
 
-3. **Instalação:**
-   - bancos, CRM completo e WhatsApp;
-   - **primeira conta**;
-   - **template do nicho**: pipelines, etiquetas, campos, macros, opt-out e funil de tráfego;
-   - fechamento do cadastro público.
-4. **Extras:** conector **MCP** (Claude, ChatGPT/Codex) e **DocuSeal** (assinatura).
+Depois: `britto-wizard status | atualizar | mcp | fechar | addon | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`. **Pode rodar de novo** quantas vezes quiser: o que já existe é pulado e a senha do MCP é mantida (troca: `britto-wizard mcp --nova-senha`).
 
-Depois: `britto-wizard status | template | fechar | mcp | docuseal | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`.
-
-**VPS:** 4 vCPU, 8 GB de RAM e 80 GB de disco. Funciona em CPU **sem AVX2**, como os Xeon E3 v2 da Database Mart, porque as versões estão fixadas por digest (`crm/*/images.env`).
+**VPS:** 4 vCPU, 8 GB de RAM e 80 GB de disco. Funciona em CPU **sem AVX2**, como os Xeon E3 v2 da Database Mart, porque as versões estão fixadas por digest (`crm/*/images.env`). As do evo-britto-crm são as mesmas da produção da Sistema Britto ([detalhes](crm/evo-britto-crm/README.md)).
 
 ## Testes
 - **Instalação real** (sem dry-run), em Ubuntu 24.04 limpo com Docker Swarm, pelo comando `curl` oficial:
@@ -47,7 +42,7 @@ Depois: `britto-wizard status | template | fechar | mcp | docuseal | resumo`. Pa
 - **Ativação do Evolution Go:** numa instalação nova, ative uma vez em `https://whatsapp.seudominio/manager`. Antes disso a API responde `LICENSE_REQUIRED` (guia 02).
 
 ## Teste automático
-O workflow [`teste-instalacao`](.github/workflows/teste-instalacao.yml) roda a instalação **completa** do evo-jud-crm numa VM Ubuntu 24.04 descartável do GitHub. Ele usa o comando oficial e [respostas pré-definidas](tests/respostas-completo.txt). Depois, [`tests/verificar.sh`](tests/verificar.sh) confere:
+O workflow [`teste-instalacao`](.github/workflows/teste-instalacao.yml) roda a instalação **completa** do evo-britto-crm numa VM Ubuntu 24.04 descartável do GitHub, aplica o add-on funil e roda o wizard **de novo** para provar que nada quebra nem duplica. Ele usa o comando oficial e [respostas pré-definidas](tests/respostas-completo.txt). Depois, [`tests/verificar.sh`](tests/verificar.sh) confere:
 - os serviços;
 - as rotas HTTPS;
 - o cadastro público fechado;

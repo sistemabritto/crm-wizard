@@ -3,7 +3,8 @@
 #   bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/britto-wizard/main/britto)
 # Atualiza o servidor, baixa (ou atualiza) o wizard em /opt/britto/wizard e inicia.
 set -euo pipefail
-REPO=${BRITTO_REPO:-https://github.com/sistemabritto/britto-wizard.git}
+REPO=${BRITTO_REPO:-https://github.com/sistemabritto/crm-wizard.git}
+REF=${BRITTO_REF:-main}   # branch ou tag (o teste automático usa a branch em teste)
 DEST=/opt/britto/wizard
 
 [ "$(id -u)" = 0 ] || { echo "Rode como root: sudo -i e depois o comando de novo."; exit 1; }
@@ -14,9 +15,10 @@ apt-get install -y git curl ca-certificates >/dev/null </dev/null
 
 mkdir -p /opt/britto && chmod 700 /opt/britto
 if [ -d "$DEST/.git" ]; then
-  git -C "$DEST" pull --ff-only -q </dev/null
+  git -C "$DEST" fetch -q --depth 1 origin "$REF" </dev/null
+  git -C "$DEST" checkout -q -B "$REF" FETCH_HEAD </dev/null
 else
-  git clone -q --depth 1 "$REPO" "$DEST" </dev/null
+  git clone -q --depth 1 --branch "$REF" "$REPO" "$DEST" </dev/null
 fi
 chmod +x "$DEST/BrittoWizard"
 exec bash "$DEST/BrittoWizard" "$@"
