@@ -30,6 +30,13 @@ docker cp /tmp/t.rb "$A:/tmp/t.rb" >/dev/null 2>&1; rm -f /tmp/t.rb
 TOK=$(docker exec "$A" bundle exec rails runner /tmp/t.rb 2>/dev/null | tail -1)
 R=$(code -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts)
 checa "token do conector (${#TOK} caracteres) autentica na API do CRM (contatos = 200, veio $R)" '[ "$R" = 200 ]'
+if [ "$R" != 200 ]; then   # diagnóstico sem expor o token
+  echo "   resposta: $(curl -sk --max-time 20 -H "api_access_token: $TOK" https://api-crm.teste.local/api/v1/contacts | head -c 400)"
+  echo "t=AccessToken.find_by(name: 'Conector MCP'); u=t&.owner; puts({escopos: t&.scopes.to_s.split(',').size, contacts_read: t&.has_scope?('contacts.read'), dono_tipo: t&.owner_type, papeis: (u.respond_to?(:user_roles) ? u.user_roles.map { |r| r.role&.key } : '-'), usuarios: User.count, chaves: (ResourceActionsConfig.all_permission_keys.size rescue 'erro')}.to_json)" > /tmp/d.rb
+  docker cp /tmp/d.rb "$A:/tmp/d.rb" >/dev/null 2>&1; rm -f /tmp/d.rb
+  echo "   no login: $(docker exec "$A" bundle exec rails runner /tmp/d.rb 2>&1 | tail -1 | head -c 400)"
+  echo "   log do CRM: $(docker service logs --tail 300 evocrm_evocrm_crm 2>&1 | grep -iE 'contacts|forbidden|403|permission' | grep -viE 'token|secret|password' | tail -5 | cut -c1-250)"
+fi
 unset TOK
 checa "cadastro público FECHADO (register = 403)" '[ "$(code -X POST -H "Content-Type: application/json" -d "{}" https://api-crm.teste.local/api/v1/auth/register)" = 403 ]'
 
