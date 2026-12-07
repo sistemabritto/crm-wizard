@@ -372,6 +372,7 @@ primeira_conta() {
     read -r || morrer "entrada encerrada sem nenhuma conta no CRM"
   done
   ok "conta criada"
+  local i; for i in 1 2 3 4 5 6; do papel_do_dono && break; [ "$i" = 6 ] && morrer "o administrador ficou sem permissões; rode o wizard de novo"; sleep 20; done
   configurar_whatsapp || morrer "o WhatsApp não ficou configurado no CRM; o cadastro continua aberto. Rode o wizard de novo"
   if [ "$CRM_ID" = evo-jud-crm ]; then aplicar_template || morrer "o template jurídico falhou; o cadastro continua aberto. Rode o wizard de novo"; fi
   fechar_cadastro || morrer "o cadastro público continua aberto; rode: britto-wizard fechar"
@@ -387,6 +388,22 @@ configurar_whatsapp() { # preenche Configurações › Admin › Evolution Go (U
   [ "$rc" = 0 ] && ok "WhatsApp (Evolution Go) configurado no CRM" \
     || erro "não consegui configurar o Evolution Go no CRM (detalhes em $BASE/wizard.log)"
   return "$rc"
+}
+
+papel_do_dono() { # o 1º usuário criado pelo cadastro não ganha papel no serviço de login: dá super_admin (como o setup oficial)
+  cat > "$BASE/.p.rb" <<'RB'
+load Rails.root.join('db', 'seeds.rb') unless Role.exists?(key: 'super_admin') || Role.exists?(key: 'account_owner')
+u = User.order(:created_at).first
+abort('nenhum usuário no serviço de login') unless u
+if u.user_roles.empty?
+  role = Role.find_by(key: 'super_admin') || Role.find_by!(key: 'account_owner')
+  UserRole.assign_role_to_user(u, role)
+end
+puts "papel ok #{u.reload.user_roles.map { |r| r.role.key }.join(',')}"
+RB
+  local r; r=$(RR_SERVICO=evocrm_evocrm_auth rails_runner "$BASE/.p.rb" 2>/dev/null | tail -1); local rc=$?; rm -f "$BASE/.p.rb"
+  if [ "$rc" = 0 ] && [[ "$r" == "papel ok "?* ]]; then ok "administrador com papel ${r#papel ok }"; return 0; fi
+  erro "não consegui dar o papel de administrador ao dono (detalhes em $BASE/wizard.log)"; return 1
 }
 
 whatsapp_no_crm() { # sai 0 se o CRM já tem a URL e a chave do Evolution Go
@@ -433,6 +450,7 @@ retomar_crm() { # CRM já existe: confere e completa o que uma execução anteri
   [ "$DRY" = 1 ] && return
   esperar "API do CRM em https://$(env_get HOST_API_CRM)" 900 curl -fsSk -o /dev/null "https://$(env_get HOST_API_CRM)/health" \
     || morrer "a API do CRM não respondeu (veja: docker service logs evocrm_evocrm_crm)"
+  papel_do_dono || morrer "o administrador está sem permissões; rode o wizard de novo"   # instalações antigas ganham o papel
   # Confere o que está no ar (stack e banco), não só o .env: uma execução interrompida pode ter gravado antes de aplicar.
   if cadastro_fechado_no_ar && whatsapp_no_crm; then
     ok "CRM já instalado, com WhatsApp configurado e cadastro público fechado"
