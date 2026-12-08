@@ -13,6 +13,7 @@ host_valido() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[
 email_valido() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; }
 
 social_base() { # social_base arquivo.env palavra-de-outra-instalação
+  exec 9>"$BASE/.social.lock" && flock -n 9 || { erro "outra instalação de add-on está rodando nesta VPS; espere ela terminar"; return 1; }
   if [ "$DRY" != 1 ]; then
     stack_existe pgvector || { erro "este add-on usa o banco do CRM (stack pgvector); instale o CRM primeiro"; return 1; }
     local outra; outra=$(docker service ls --format '{{.Name}}' | grep -iE "$2" | grep -v '^britto_' | head -3 | xargs)
@@ -21,6 +22,7 @@ social_base() { # social_base arquivo.env palavra-de-outra-instalação
       confirmar_nao "Instalar uma segunda mesmo assim?" || return 1
     fi
   fi
+  if [ "$DRY" != 1 ] && stack_existe "britto_${1%.env}"; then social_integro "$1" || return 1; fi   # já instalado: nunca gera senha nova
   mesclar_env "$S/images.env"; mesclar_env "$S/credenciais.env"; mesclar_env "$S/$1"; gerar_segredos
 }
 
@@ -39,14 +41,15 @@ perguntar_host() { # perguntar_host CHAVE "Pergunta" subdomínio
 }
 
 criar_dono_db() { # criar_dono_db usuário senha banco...: usuário próprio, sem acesso aos bancos do CRM
-  local c u=$1 p=$2 b; shift 2; c=$(container_de pgvector_pgvector)
+  local c u=$1 p=$2 b d; shift 2; c=$(container_de pgvector_pgvector)
   [ -n "$c" ] || { erro "container do pgvector não encontrado"; return 1; }
+  for b in "$@"; do
+    d=$(docker exec "$c" psql -U postgres -tAc "select pg_get_userbyid(datdba) from pg_database where datname='$b'") || { erro "o banco não respondeu"; return 1; }
+    [ -z "$d" ] || [ "$d" = "$u" ] || { erro "já existe um banco $b de outro dono; não mexi nele"; return 1; }
+  done
   printf '%s\n' "SELECT 'CREATE ROLE $u LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$u') \\gexec" "ALTER ROLE $u PASSWORD '$p';" \
     | docker exec -i "$c" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null 2>>"$BASE/wizard.log" || { erro "não consegui criar o usuário $u no banco"; return 1; }
   for b in "$@"; do
-    case "$(docker exec "$c" psql -U postgres -tAc "select pg_get_userbyid(datdba) from pg_database where datname='$b'")" in
-      ""|"$u") ;; *) erro "já existe um banco $b de outro dono; não mexi nele"; return 1 ;;
-    esac
     printf '%s\n' "SELECT 'CREATE DATABASE $b OWNER $u' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='$b') \\gexec" "REVOKE CONNECT ON DATABASE $b FROM PUBLIC;" \
       | docker exec -i "$c" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null 2>>"$BASE/wizard.log" || { erro "não consegui criar o banco $b"; return 1; }
   done
@@ -98,7 +101,11 @@ fetch("http://localhost:3000/auth/" + (reg ? "register" : "can-register"), { met
   .then((r) => { process.stdout.write(String(r.status)); process.exit(r.ok ? 0 : 1); }, () => { process.stdout.write("000"); process.exit(1); });' "$1"
 }
 postiz_dono() { docker exec -i "$(container_de pgvector_pgvector)" psql -U postgres -d bw_postiz -tA -v e="${1,,}" <<<'select count(*) from "User" where email = :'"'e'" 2>/dev/null; }
-postiz_contas() { docker exec "$(container_de pgvector_pgvector)" psql -U postgres -d bw_postiz -tAc 'select count(*) from "Organization"' 2>/dev/null; }
+postiz_contas() { # número de contas (0 se o banco ainda está vazio); vazio = o banco não respondeu
+  local c t; c=$(container_de pgvector_pgvector)
+  t=$(docker exec "$c" psql -U postgres -d bw_postiz -tAc "select to_regclass('public.\"Organization\"') is not null" 2>/dev/null)
+  case "$t" in f) echo 0 ;; t) docker exec "$c" psql -U postgres -d bw_postiz -tAc 'select count(*) from "Organization"' 2>/dev/null ;; esac
+}
 postiz_site() { curl -fsSk --noproxy '*' --resolve "$(env_get HOST_POSTIZ):443:127.0.0.1" -o /dev/null --max-time 15 "https://$(env_get HOST_POSTIZ)/auth/login"; }
 
 postiz_do_resumo() { # retomada: a conta que existe é a última anotada no resumo?
@@ -119,8 +126,9 @@ passo_postiz() {
   criar_dono_db bw_postiz "$(env_get POSTIZ_DB_PASSWORD)" bw_postiz bw_postiz_temporal bw_postiz_temporal_visibility || return 1
   volumes_de "$S/stacks/postiz.yaml"
   # Sem conta ainda? O endereço só fica público depois que o administrador existir (o 1º cadastro vira dono).
-  n=$(postiz_contas)
-  if [ "$(env_get POSTIZ_PUBLICO)" != true ] && [[ ! "$n" =~ ^[1-9] ]]; then
+  n=$(postiz_contas); [[ "$n" =~ ^[0-9]+$ ]] || { erro "não consegui consultar as contas do Postiz; nada foi alterado"; return 1; }
+  if [ "$n" = 0 ]; then
+    env_set POSTIZ_PUBLICO false || return 1
     perguntar email "E-mail do administrador do Postiz" "$(env_get ACME_EMAIL)"; email=${email,,}
     email_valido "$email" || { erro "e-mail inválido; rode: britto-wizard addon postiz"; return 1; }
   fi
@@ -128,7 +136,7 @@ passo_postiz() {
   esperar "Postiz iniciando (a 1ª vez leva 3 a 6 min)" 900 postiz_dentro ping </dev/null || { erro "veja: docker service logs ${ST_POSTIZ}_bw-postiz-app"; return 1; }
   n=$(postiz_contas); [[ "$n" =~ ^[0-9]+$ ]] || { erro "não consegui consultar as contas do Postiz"; return 1; }
   if [ "$n" = 0 ]; then
-    [ -n "${email:-}" ] || { env_set POSTIZ_PUBLICO false; deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; erro "não consegui definir o administrador; rode: britto-wizard addon postiz"; return 1; }
+    [ -n "${email:-}" ] || { erro "não consegui definir o administrador; rode: britto-wizard addon postiz"; return 1; }
     senha="$(openssl rand -hex 10)Aa1!"
     # A senha vai para o resumo antes do cadastro: se cair no meio, ela não se perde.
     { echo "Postiz: https://$(env_get HOST_POSTIZ)  ($(date "+%d/%m/%Y %H:%M"); vale a senha mais recente)"; echo "  usuário: $email"; echo "  senha:   $senha"; echo; } >> "$RESUMO" \

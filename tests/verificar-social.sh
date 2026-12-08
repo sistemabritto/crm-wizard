@@ -21,7 +21,7 @@ T=$(grep -m1 ^OPENREPLY_WEBHOOK_TOKEN= /opt/britto/.env | cut -d= -f2-)
 checa "OpenReply: webhook aceita o token de verificação" '[ "$(curl -sk "$O/api/webhook?hub.mode=subscribe&hub.verify_token=$T&hub.challenge=4242")" = 4242 ]'
 checa "OpenReply: agendador chama as rotinas" 'docker service logs britto_openreply_bw-openreply-cron 2>&1 | grep -q "scheduler started"'
 checa "Postiz: página de login no ar" '[ "$(code $P/auth/login)" = 200 ]'
-E=$(awk '/^Postiz: /{f=1} f&&/usuário:/{print $2; exit}' /opt/britto/RESUMO.txt); S=$(awk '/^Postiz: /{f=1} f&&/senha:/{print $2; exit}' /opt/britto/RESUMO.txt)
+E=$(awk '/^Postiz: /{f=1} f&&/usuário:/{e=$2; f=0} END{print e}' /opt/britto/RESUMO.txt); S=$(awk '/^Postiz: /{f=1} f&&/senha:/{e=$2; f=0} END{print e}' /opt/britto/RESUMO.txt)
 L=$(printf '{"email":"%s","password":"%s","provider":"LOCAL"}' "$E" "$S" | code -X POST -H 'Content-Type: application/json' --data-binary @- $P/api/auth/login)
 checa "Postiz: administrador entra com a senha do resumo (veio $L)" '[ "$L" = 200 ]'
 R=$(curl -sk --max-time 30 -X POST -H 'Content-Type: application/json' -d '{"email":"intruso@exemplo.com.br","password":"Intruso123!","provider":"LOCAL","company":"Intruso"}' $P/api/auth/register)

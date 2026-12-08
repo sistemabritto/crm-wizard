@@ -84,7 +84,7 @@ profile openbot "/{home/*/{Applications,Desktop,Downloads,.local/bin},opt/OpenBo
 AA
   info "o Ubuntu pede a sua senha para liberar o OpenBot (perfil do AppArmor)"
   sudo install -m 0644 "$f" /etc/apparmor.d/openbot && sudo apparmor_parser -r /etc/apparmor.d/openbot; rc=$?
-  rm -f "$f"; [ $rc = 0 ] || erro "sem o perfil do AppArmor o OpenBot não abre; rode de novo"
+  rm -f "$f"; [ $rc = 0 ] || { sudo -n rm -f /etc/apparmor.d/openbot 2>/dev/null; erro "sem o perfil do AppArmor o OpenBot não abre; rode de novo"; }
   return $rc
 }
 
@@ -133,7 +133,7 @@ chave() { # chave VARIÁVEL "onde pegar": pergunta sem mostrar e grava no arquiv
 tem_chave() { grep -q "^$1=." "$CHAVES" 2>/dev/null; }
 
 # A chave leva o endereço no nome: trocar de VPS nunca manda a chave nova para o servidor antigo.
-var_de() { local h=${2//[^a-zA-Z0-9]/_}; printf 'BRITTO_%s_KEY_%s' "$1" "${h^^}"; }
+var_de() { local h; h=$(printf '%s' "$2" | sha256sum | cut -c1-8); printf 'BRITTO_%s_KEY_%s' "$1" "${h^^}"; }
 
 gravar_json() { # gravar_json arquivo seção nome json: acrescenta se não existir (guarda cópia). Sai 3 se já existia.
   python3 -I - "$@" <<'PY'
@@ -175,7 +175,7 @@ except ImportError:   # Ubuntu 22.04 (Python 3.10): na dúvida, não mexe
     tomllib = None
     if re.search(r"^\s*\[\s*mcp_servers\s*\.\s*\"?" + re.escape(nome) + r"\"?\s*[\].]", t, re.M):
         sys.exit(3)
-    if re.search(r"^\s*(\[\s*)?['\"]mcp_servers|^\s*mcp_servers|^\s*\[\s*mcp_servers\s*\.\s*'", t, re.M):
+    if re.search(r"^\s*(\[\s*)?['\"]mcp_servers|^\s*mcp_servers|^\s*\[\s*mcp_servers\s*(\]|\.\s*')", t, re.M):
         sys.exit(4)
 novo = (t.rstrip("\n") + "\n\n" if t.strip() else "") + f'[mcp_servers.{nome}]\nurl = "{url}"\n' + (f'bearer_token_env_var = "{var}"\n' if var else "")
 if tomllib:
@@ -213,10 +213,12 @@ except OSError: sys.exit(1)
 m = re.search(r"^mcp_servers:[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*#[^\n]*\n|\s*\n)*)", t + "\n", re.M)
 sys.exit(0 if m and re.search(r"^[ \t]+[\"']?" + re.escape(sys.argv[2]) + r"[\"']?:", m.group(1), re.M) else 1)
 PY
-  [ -f "$cfg" ] && { cp -p "$cfg" "$cfg.antes-britto-$(date +%Y%m%d-%H%M%S)" || return 1; }
-  hermes config set "mcp_servers.$1.url" "$2" >/dev/null 2>&1 </dev/null || return 1
-  if [ -n "$3" ]; then hermes config set "mcp_servers.$1.headers.Authorization" "Bearer \${$3}" >/dev/null 2>&1 </dev/null
-  else hermes config set "mcp_servers.$1.auth" oauth >/dev/null 2>&1 </dev/null; fi
+  local bk="" k=auth val=oauth
+  [ -f "$cfg" ] && { bk="$cfg.antes-britto-$(date +%Y%m%d-%H%M%S)"; cp -p "$cfg" "$bk" || return 1; }
+  [ -z "$3" ] || { k=headers.Authorization; val="Bearer \${$3}"; }
+  hermes config set "mcp_servers.$1.url" "$2" >/dev/null 2>&1 </dev/null && hermes config set "mcp_servers.$1.$k" "$val" >/dev/null 2>&1 </dev/null && return 0
+  if [ -n "$bk" ]; then cp -p "$bk" "$cfg"; else rm -f "$cfg"; fi   # metade gravada seria tratada como pronta na próxima vez
+  return 1
 }
 
 ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A chave fica só no arquivo 600.
