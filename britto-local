@@ -64,9 +64,16 @@ PY
   info "baixando $arq (cerca de 270 MB)"
   curl -fL --proto '=https' --proto-redir '=https' --progress-bar -o "$tmp/$arq" "$url" && echo "$soma  $tmp/$arq" | sha256sum -c --quiet - || { rm -rf "$tmp"; erro "download do OpenBot não conferiu"; return 1; }
   mkdir -p "$dest" && chmod +x "$tmp/$arq" && mv "$tmp/$arq" "$dest/$arq" || { rm -rf "$tmp"; return 1; }
-  # Ubuntu 23.10+ bloqueia o isolamento do app sem este perfil (o mesmo que vem no repositório do OpenBot).
-  if [ -d /etc/apparmor.d ] && [ ! -e /etc/apparmor.d/openbot ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
-    cat > "$tmp/openbot" <<'AA'
+  rm -rf "$tmp"
+  mkdir -p "$HOME/.local/share/applications"
+  [ -e "$HOME/.local/share/applications/openbot.desktop" ] || printf '[Desktop Entry]\nType=Application\nName=OpenBot\nExec="%s"\nTerminal=false\nCategories=Development;\n' "$dest/$arq" > "$HOME/.local/share/applications/openbot.desktop"
+}
+
+liberar_openbot() { # Ubuntu 23.10+ bloqueia o isolamento do app sem este perfil (o mesmo do repositório do OpenBot)
+  local f rc
+  [ -d /etc/apparmor.d ] && [ ! -e /etc/apparmor.d/openbot ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] || return 0
+  f=$(mktemp) || return 1
+  cat > "$f" <<'AA'
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -75,13 +82,10 @@ profile openbot "/{home/*/{Applications,Desktop,Downloads,.local/bin},opt/OpenBo
   include if exists <local/openbot>
 }
 AA
-    info "o Ubuntu pede a sua senha para liberar o OpenBot (perfil do AppArmor)"
-    sudo install -m 0644 "$tmp/openbot" /etc/apparmor.d/openbot && sudo apparmor_parser -r /etc/apparmor.d/openbot \
-      || { rm -rf "$tmp"; erro "OpenBot baixado, mas sem o perfil do AppArmor ele não abre. Rode de novo."; return 1; }
-  fi
-  rm -rf "$tmp"
-  mkdir -p "$HOME/.local/share/applications"
-  [ -e "$HOME/.local/share/applications/openbot.desktop" ] || printf '[Desktop Entry]\nType=Application\nName=OpenBot\nExec="%s"\nTerminal=false\nCategories=Development;\n' "$dest/$arq" > "$HOME/.local/share/applications/openbot.desktop"
+  info "o Ubuntu pede a sua senha para liberar o OpenBot (perfil do AppArmor)"
+  sudo install -m 0644 "$f" /etc/apparmor.d/openbot && sudo apparmor_parser -r /etc/apparmor.d/openbot; rc=$?
+  rm -f "$f"; [ $rc = 0 ] || erro "sem o perfil do AppArmor o OpenBot não abre; rode de novo"
+  return $rc
 }
 
 instalar() {
@@ -110,6 +114,7 @@ passo_programas() {
     info "instalando $(nome "$p")…"
     if instalar "$p" && hash -r && tem "$p"; then ok "$(nome "$p") instalado"; else erro "$(nome "$p") não instalou"; FALHAS+=("$(nome "$p")"); fi
   done
+  if tem openbot; then liberar_openbot || FALHAS+=("perfil do OpenBot"); fi
 }
 
 limpar_host() { # aceita https://host/qualquer e devolve só o host; erro se não for um domínio
@@ -126,6 +131,9 @@ chave() { # chave VARIÁVEL "onde pegar": pergunta sem mostrar e grava no arquiv
   { grep -v "^$1=" "$CHAVES" 2>/dev/null; printf '%s=%s\n' "$1" "$x"; } > "$tmp"; mv "$tmp" "$CHAVES"
 }
 tem_chave() { grep -q "^$1=." "$CHAVES" 2>/dev/null; }
+
+# A chave leva o endereço no nome: trocar de VPS nunca manda a chave nova para o servidor antigo.
+var_de() { local h=${2//[^a-zA-Z0-9]/_}; printf 'BRITTO_%s_KEY_%s' "$1" "${h^^}"; }
 
 gravar_json() { # gravar_json arquivo seção nome json: acrescenta se não existir (guarda cópia). Sai 3 se já existia.
   python3 -I - "$@" <<'PY'
@@ -155,12 +163,39 @@ os.chmod(t, modo); os.replace(t, p)
 PY
 }
 
-gravar_codex() { # acrescenta [mcp_servers.nome] no fim do config.toml. Sai 3 se já existia.
-  local f="${CODEX_HOME:-$HOME/.codex}/config.toml"; mkdir -p "$(dirname "$f")"; touch "$f"
-  grep -qE "^[[:space:]]*\[[[:space:]]*mcp_servers\.\"?$1\"?[[:space:]]*(\]|\.)" "$f" && return 3
-  grep -qE "^[[:space:]]*(mcp_servers[[:space:]]*=|mcp_servers\.\"?$1\"?[.[:space:]])" "$f" && return 4
-  [ -s "$f" ] && { cp -p "$f" "$f.antes-britto-$(date +%Y%m%d-%H%M%S)" || return 1; }
-  { printf '\n[mcp_servers.%s]\nurl = "%s"\n' "$1" "$2"; [ -z "$3" ] || printf 'bearer_token_env_var = "%s"\n' "$3"; } >> "$f"
+gravar_codex() { # acrescenta [mcp_servers.nome] no fim do config.toml. Sai 3 se já existia, 4 se o formato não permite.
+  python3 -I - "${CODEX_HOME:-$HOME/.codex}/config.toml" "$@" <<'PY'
+import os, re, shutil, sys, tempfile, time
+p, nome, url, var = sys.argv[1:]
+p = os.path.realpath(p)
+t = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+try:
+    import tomllib
+except ImportError:   # Ubuntu 22.04 (Python 3.10): na dúvida, não mexe
+    tomllib = None
+    if re.search(r"^\s*\[\s*mcp_servers\s*\.\s*\"?" + re.escape(nome) + r"\"?\s*[\].]", t, re.M):
+        sys.exit(3)
+    if re.search(r"^\s*(\[\s*)?['\"]mcp_servers|^\s*mcp_servers|^\s*\[\s*mcp_servers\s*\.\s*'", t, re.M):
+        sys.exit(4)
+novo = (t.rstrip("\n") + "\n\n" if t.strip() else "") + f'[mcp_servers.{nome}]\nurl = "{url}"\n' + (f'bearer_token_env_var = "{var}"\n' if var else "")
+if tomllib:
+    try:
+        if nome in (tomllib.loads(t).get("mcp_servers") or {}):
+            sys.exit(3)
+        tomllib.loads(novo)
+    except (tomllib.TOMLDecodeError, TypeError, AttributeError):
+        sys.exit(4)
+os.makedirs(os.path.dirname(p), exist_ok=True)
+modo = 0o600
+if os.path.exists(p):
+    modo = os.stat(p).st_mode & 0o777
+    if t.strip():
+        shutil.copy2(p, p + time.strftime(".antes-britto-%Y%m%d-%H%M%S"))
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p))
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write(novo)
+os.chmod(tmp, modo); os.replace(tmp, p)
+PY
 }
 
 gravar_claude() {
@@ -200,7 +235,7 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
     rc=$?; h=""
     case $rc in
       0) ok "$n ligado no $(nome "$p")" ;;
-      3) info "$n já existia no $(nome "$p"): mantido como estava" ;;
+      3) info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
       4) aviso "não mexi na configuração do $(nome "$p") (formato próprio). Acrescente à mão: $n → $u"; FALHAS+=("$n no $(nome "$p")") ;;
       *) erro "não consegui ligar $n no $(nome "$p")"; FALHAS+=("$n no $(nome "$p")") ;;
     esac
@@ -208,7 +243,7 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
 }
 
 passo_conexoes() {
-  local x linha
+  local x k linha
   echo; info "Conexões com a sua VPS (os endereços saem de: britto-wizard conexoes)"
   if [ -z "$CRM$POSTIZ$OPENREPLY" ]; then
     echo -en "  ${a}Endereço do conector do CRM (ex.: mcp.seudominio.com.br; Enter pula)${z}: "; read -r CRM
@@ -218,8 +253,8 @@ passo_conexoes() {
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhum endereço válido informado; ligue depois com --conectar"; return 0; }
   if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
-  if [ -n "$POSTIZ" ]; then chave BRITTO_POSTIZ_KEY "Chave do Postiz (Settings › Public API; não aparece)"; tem_chave BRITTO_POSTIZ_KEY && ligar postiz "https://$POSTIZ/api/mcp" BRITTO_POSTIZ_KEY; fi
-  if [ -n "$OPENREPLY" ]; then chave BRITTO_OPENREPLY_KEY "Chave do OpenReply (página /integrations; não aparece)"; tem_chave BRITTO_OPENREPLY_KEY && ligar openreply "https://$OPENREPLY/api/mcp" BRITTO_OPENREPLY_KEY; fi
+  if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)"; tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
+  if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)"; tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
   if [ -f "$CHAVES" ]; then
     chmod 600 "$CHAVES"
     # shellcheck disable=SC2016
@@ -239,7 +274,7 @@ passo_conexoes() {
 situacao() {
   local p
   for p in $PROGS; do if tem "$p"; then ok "$(nome "$p")"; else echo -e "  ${c}– $(nome "$p")${z}"; fi; done
-  for p in BRITTO_POSTIZ_KEY BRITTO_OPENREPLY_KEY; do if tem_chave "$p"; then ok "$p configurada"; else echo -e "  ${c}– $p${z}"; fi; done
+  for p in $(grep -oE '^BRITTO_[A-Z0-9_]+' "$CHAVES" 2>/dev/null); do ok "$p configurada"; done
 }
 
 echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"

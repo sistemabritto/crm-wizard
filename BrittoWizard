@@ -745,8 +745,8 @@ atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar
   if stack_existe $ST_OPENREPLY || stack_existe $ST_POSTIZ; then
     mesclar_env "$S/credenciais.env"
     while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; env_set "${l%%=*}" "${l#*=}" || morrer "não consegui gravar ${l%%=*}"; done < "$S/images.env"
-    if stack_existe $ST_OPENREPLY; then mesclar_env "$S/openreply.env"; gerar_segredos; deploy_portainer $ST_OPENREPLY "$S/stacks/openreply.yaml" || falhas+=(openreply); fi
-    if stack_existe $ST_POSTIZ; then mesclar_env "$S/postiz.env"; gerar_segredos; deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml" || falhas+=(postiz); fi
+    if stack_existe $ST_OPENREPLY; then { social_integro openreply.env && deploy_portainer $ST_OPENREPLY "$S/stacks/openreply.yaml"; } || falhas+=(openreply); fi
+    if stack_existe $ST_POSTIZ; then { social_integro postiz.env && deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; } || falhas+=(postiz); fi
   fi
   [ ${#falhas[@]} = 0 ] || morrer "atualização parcial: falhou ${falhas[*]}. As outras stacks já estão na versão nova; rode britto-wizard atualizar de novo."
   ok "atualização enviada; acompanhe com: britto-wizard status"

@@ -24,6 +24,13 @@ social_base() { # social_base arquivo.env palavra-de-outra-instalação
   mesclar_env "$S/images.env"; mesclar_env "$S/credenciais.env"; mesclar_env "$S/$1"; gerar_segredos
 }
 
+social_integro() { # social_integro arquivo.env: instalação existente com o .env completo? (não inventa senha nem abre o login)
+  local l k; while IFS= read -r l; do
+    k=${l%%=*}; [[ "$l" =~ ^[A-Z0-9_]+= ]] && [ "$k" != OPENREPLY_EMAIL_SERVER ] || continue
+    l=$(env_get "$k"); [ -n "$l" ] && [[ "$l" != __GERAR* ]] || { erro "falta $k no $ENVF; nada foi alterado neste programa"; return 1; }
+  done < "$S/$1"
+}
+
 perguntar_host() { # perguntar_host CHAVE "Pergunta" subdomínio
   local h atual; atual=$(env_get "$1"); [ -n "$atual" ] || atual="$3.$(env_get HOST_CRM | sed 's/^crm\.//')"
   perguntar h "$2" "$atual"; h=${h,,}
@@ -37,6 +44,9 @@ criar_dono_db() { # criar_dono_db usuário senha banco...: usuário próprio, se
   printf '%s\n' "SELECT 'CREATE ROLE $u LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$u') \\gexec" "ALTER ROLE $u PASSWORD '$p';" \
     | docker exec -i "$c" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null 2>>"$BASE/wizard.log" || { erro "não consegui criar o usuário $u no banco"; return 1; }
   for b in "$@"; do
+    case "$(docker exec "$c" psql -U postgres -tAc "select pg_get_userbyid(datdba) from pg_database where datname='$b'")" in
+      ""|"$u") ;; *) erro "já existe um banco $b de outro dono; não mexi nele"; return 1 ;;
+    esac
     printf '%s\n' "SELECT 'CREATE DATABASE $b OWNER $u' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='$b') \\gexec" "REVOKE CONNECT ON DATABASE $b FROM PUBLIC;" \
       | docker exec -i "$c" psql -q -v ON_ERROR_STOP=1 -U postgres >/dev/null 2>>"$BASE/wizard.log" || { erro "não consegui criar o banco $b"; return 1; }
   done
@@ -87,8 +97,14 @@ const body = reg ? require("fs").readFileSync(0, "utf8") : undefined;
 fetch("http://localhost:3000/auth/" + (reg ? "register" : "can-register"), { method: reg ? "POST" : "GET", body, headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000) })
   .then((r) => { process.stdout.write(String(r.status)); process.exit(r.ok ? 0 : 1); }, () => { process.stdout.write("000"); process.exit(1); });' "$1"
 }
+postiz_dono() { docker exec -i "$(container_de pgvector_pgvector)" psql -U postgres -d bw_postiz -tA -v e="${1,,}" <<<'select count(*) from "User" where email = :'"'e'" 2>/dev/null; }
 postiz_contas() { docker exec "$(container_de pgvector_pgvector)" psql -U postgres -d bw_postiz -tAc 'select count(*) from "Organization"' 2>/dev/null; }
 postiz_site() { curl -fsSk --noproxy '*' --resolve "$(env_get HOST_POSTIZ):443:127.0.0.1" -o /dev/null --max-time 15 "https://$(env_get HOST_POSTIZ)/auth/login"; }
+
+postiz_do_resumo() { # retomada: a conta que existe é a última anotada no resumo?
+  local e; e=$(awk '/^Postiz: /{f=1} f&&/usuário:/{e=$2; f=0} END{print e}' "$RESUMO" 2>/dev/null)
+  [ -n "$e" ] && [ "$(postiz_contas)" = 1 ] && [ "$(postiz_dono "$e")" = 1 ]
+}
 
 passo_postiz() {
   local n email senha cod livre
@@ -103,18 +119,27 @@ passo_postiz() {
   criar_dono_db bw_postiz "$(env_get POSTIZ_DB_PASSWORD)" bw_postiz bw_postiz_temporal bw_postiz_temporal_visibility || return 1
   volumes_de "$S/stacks/postiz.yaml"
   # Sem conta ainda? O endereço só fica público depois que o administrador existir (o 1º cadastro vira dono).
-  n=$(postiz_contas); [[ "$n" =~ ^[1-9] ]] || env_set POSTIZ_PUBLICO false || return 1
+  n=$(postiz_contas)
+  if [ "$(env_get POSTIZ_PUBLICO)" != true ] && [[ ! "$n" =~ ^[1-9] ]]; then
+    perguntar email "E-mail do administrador do Postiz" "$(env_get ACME_EMAIL)"; email=${email,,}
+    email_valido "$email" || { erro "e-mail inválido; rode: britto-wizard addon postiz"; return 1; }
+  fi
   deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml" || return 1
   esperar "Postiz iniciando (a 1ª vez leva 3 a 6 min)" 900 postiz_dentro ping </dev/null || { erro "veja: docker service logs ${ST_POSTIZ}_bw-postiz-app"; return 1; }
   n=$(postiz_contas); [[ "$n" =~ ^[0-9]+$ ]] || { erro "não consegui consultar as contas do Postiz"; return 1; }
   if [ "$n" = 0 ]; then
-    perguntar email "E-mail do administrador do Postiz" "$(env_get ACME_EMAIL)"
-    email_valido "$email" || { erro "e-mail inválido; rode: britto-wizard addon postiz"; return 1; }
+    [ -n "${email:-}" ] || { env_set POSTIZ_PUBLICO false; deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; erro "não consegui definir o administrador; rode: britto-wizard addon postiz"; return 1; }
     senha="$(openssl rand -hex 10)Aa1!"
+    # A senha vai para o resumo antes do cadastro: se cair no meio, ela não se perde.
+    { echo "Postiz: https://$(env_get HOST_POSTIZ)  ($(date "+%d/%m/%Y %H:%M"); vale a senha mais recente)"; echo "  usuário: $email"; echo "  senha:   $senha"; echo; } >> "$RESUMO" \
+      && chmod 600 "$RESUMO" && grep -qF "  senha:   $senha" "$RESUMO" || { erro "não consegui gravar a senha em $RESUMO; o endereço continua fechado"; return 1; }
     cod=$(E="$email" P="$senha" O="$(env_get ORG_NAME)" python3 -c 'import json,os;o=os.environ["O"].strip();print(json.dumps({"email":os.environ["E"],"password":os.environ["P"],"provider":"LOCAL","company":o if len(o)>2 else "Meu Negócio"}))' | postiz_dentro registrar)
-    [ "$(postiz_contas)" = 1 ] || { erro "o Postiz recusou o cadastro (HTTP ${cod:-000}); o endereço continua fechado. Rode: britto-wizard addon postiz"; return 1; }
-    { echo "Postiz: https://$(env_get HOST_POSTIZ)"; echo "  usuário: $email"; echo "  senha:   $senha"; echo; } >> "$RESUMO"; chmod 600 "$RESUMO"
+    [ "$cod" = 200 ] && [ "$(postiz_contas)" = 1 ] && [ "$(postiz_dono "$email")" = 1 ] || { erro "o Postiz recusou o cadastro (HTTP ${cod:-000}); o endereço continua fechado. Rode: britto-wizard addon postiz"; return 1; }
     ok "administrador do Postiz criado (senha em $RESUMO)"
+  elif [ -n "${email:-}" ]; then   # não havia conta antes deste deploy e apareceu uma que o wizard não criou
+    erro "apareceu uma conta no Postiz que o wizard não criou; o endereço continua fechado"; return 1
+  elif [ "$(env_get POSTIZ_PUBLICO)" != true ] && ! postiz_do_resumo; then
+    erro "a conta do Postiz não é a que o wizard criou; o endereço continua fechado"; return 1
   fi
   if [ "$(env_get POSTIZ_PUBLICO)" != true ]; then
     env_set POSTIZ_PUBLICO true && deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml" || { env_set POSTIZ_PUBLICO false; return 1; }
@@ -164,8 +189,8 @@ cred_aplicar() { # cred_aplicar alvo...: reinicia só quem está instalado e usa
   for a in "$@"; do
     case "$a" in
       evocrm)    stack_existe evocrm && { deploy_portainer evocrm "$D/stacks/evocrm.yaml" || falhou=1; } ;;
-      openreply) stack_existe $ST_OPENREPLY && { { openreply_email && deploy_portainer $ST_OPENREPLY "$S/stacks/openreply.yaml"; } || falhou=1; } ;;
-      postiz)    stack_existe $ST_POSTIZ && { deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml" || falhou=1; } ;;
+      openreply) stack_existe $ST_OPENREPLY && { { social_integro openreply.env && openreply_email && deploy_portainer $ST_OPENREPLY "$S/stacks/openreply.yaml"; } || falhou=1; } ;;
+      postiz)    stack_existe $ST_POSTIZ && { { social_integro postiz.env && deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; } || falhou=1; } ;;
     esac
   done
   return $falhou

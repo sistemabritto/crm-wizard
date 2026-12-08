@@ -24,8 +24,8 @@ checa "Postiz: página de login no ar" '[ "$(code $P/auth/login)" = 200 ]'
 E=$(awk '/^Postiz: /{f=1} f&&/usuário:/{print $2; exit}' /opt/britto/RESUMO.txt); S=$(awk '/^Postiz: /{f=1} f&&/senha:/{print $2; exit}' /opt/britto/RESUMO.txt)
 L=$(printf '{"email":"%s","password":"%s","provider":"LOCAL"}' "$E" "$S" | code -X POST -H 'Content-Type: application/json' --data-binary @- $P/api/auth/login)
 checa "Postiz: administrador entra com a senha do resumo (veio $L)" '[ "$L" = 200 ]'
-R=$(code -X POST -H 'Content-Type: application/json' -d '{"email":"intruso@exemplo.com.br","password":"Intruso123!","provider":"LOCAL","company":"Intruso"}' $P/api/auth/register)
-checa "Postiz: segundo cadastro recusado (veio $R)" '[[ "$R" =~ ^4 ]]'
+R=$(curl -sk --max-time 30 -X POST -H 'Content-Type: application/json' -d '{"email":"intruso@exemplo.com.br","password":"Intruso123!","provider":"LOCAL","company":"Intruso"}' $P/api/auth/register)
+checa "Postiz: segundo cadastro recusado ($R)" '[[ "$R" == *"Registration is disabled"* ]]'
 checa "Postiz: só uma conta" '[ "$(docker exec "$(cont pgvector_pgvector)" psql -U postgres -d bw_postiz -tAc "select count(*) from \"Organization\"")" = 1 ]'
 TC=$(cont britto_postiz_bw-postiz-temporal); t() { docker exec "$TC" temporal "$@" --address bw-postiz-temporal:7233 2>&1; }
 A=$(t operator search-attribute list)
