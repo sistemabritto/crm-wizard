@@ -42,6 +42,7 @@ Depois: `britto-wizard status | atualizar | mcp | fechar | addon | credenciais |
 
 ## Testes
 - **Instalação completa do evo-britto-crm (07/12/2026):** VM Ubuntu 24.04 limpa do GitHub, pelo comando oficial: servidor, Traefik, Portainer, bancos, CRM, WhatsApp, MCP, DocuSeal e Jornadas no ar; add-on funil aplicado duas vezes e wizard rodado de novo sem duplicar nada nem trocar a senha do MCP. Certificado HTTPS real, QR Code do WhatsApp e login do MCP no Claude dependem de domínio e celular de verdade e ficam fora desse teste.
+- **Redes sociais e computador (08/12/2026):** na mesma VM, OpenReply e Postiz instalados duas vezes, credencial aplicada nos dois e segundo cadastro recusado; em outra VM limpa, `britto-local` instalou os seis programas e não mudou nada na segunda vez. Ficam fora: publicar post, enviar Direct e entrar nas contas, que dependem de credenciais reais.
 - **Template jurídico:** aplicado num CRM real dentro de uma transação desfeita, sem deixar registro.
 - **Skill do site:** gerado, testado no Chrome (código G/Meta, contagem de cliques) e publicado em repositório privado de exemplo.
 - **Ativação do Evolution Go:** numa instalação nova, ative uma vez em `https://whatsapp.seudominio/manager`. Antes disso a API responde `LICENSE_REQUIRED` (guia 02).
