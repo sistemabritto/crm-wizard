@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ##
 ##                              BRITTO WIZARD · Sistema Britto                       ##
-##   Instalador do evo-britto-crm (CRM + WhatsApp + MCP) em VPS Ubuntu 24.04.        ##
+##   Instalador do evo-britto-crm (CRM + WhatsApp + MCP) em VPS Ubuntu 26.04.        ##
 ##   Fork do SetupOrion (MIT) da OrionDesign: estrutura, Traefik + Portainer e o     ##
 ##   deploy via API do Portainer vêm de lá. Créditos: github.com/oriondesign2015     ##
 ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ## // ##
@@ -171,8 +171,8 @@ preparar_servidor() {
   cabecalho "Passo 0 · Preparando o servidor"
   [ "$(id -u)" = 0 ] || [ "$DRY" = 1 ] || morrer "Rode como root (sudo -i)."
   . /etc/os-release
-  if [ "${ID:-}" = ubuntu ] && [ "${VERSION_ID:-}" = 24.04 ]; then ok "Ubuntu 24.04"
-  elif [ "${ID:-}" = debian ] || [ "${ID:-}" = ubuntu ]; then aviso "$PRETTY_NAME: o recomendado é Ubuntu 24.04 (o SetupOrion também roda em Debian 12)."
+  if [ "${ID:-}" = ubuntu ] && [[ "${VERSION_ID:-}" =~ ^(26|24)\.04$ ]]; then ok "Ubuntu $VERSION_ID"
+  elif [ "${ID:-}" = debian ] || [ "${ID:-}" = ubuntu ]; then aviso "$PRETTY_NAME: o recomendado é Ubuntu 26.04 (o SetupOrion também roda em Debian 12)."
   else morrer "Sistema não suportado: ${PRETTY_NAME:-desconhecido}"; fi
   [ "$(uname -m)" = x86_64 ] || morrer "Arquitetura $(uname -m) não suportada (as imagens são amd64)."
   local cpu ram disco; cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs)

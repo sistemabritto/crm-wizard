@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 22.04+). O servidor (VPS) usa o comando "britto".
+# Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 26.04; também roda no 24.04). O servidor (VPS) usa o comando "britto".
 #   bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)
 # Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
-# Pode rodar de novo: o que já existe é mantido. Não roda como root.
+# Sem opções: pergunta só o domínio do negócio e acha sozinho o que existe nele. Pode rodar de novo. Não roda como root.
 #
-# Opções: --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
+# Opções (nenhuma é necessária):
+#         --dominio seudominio.com.br   --skills pacote.zip ou link https
+#         --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
 #         --so "claude codex cursor opencode hermes openbot"   instala só estes, sem perguntar
 #         --conectar   só liga as conexões     --status   mostra a situação
 set -uo pipefail
@@ -17,14 +19,14 @@ ok() { echo -e "  ${v}✔${z} $*"; }; info() { echo -e "  • $*"; }; aviso() { 
 morrer() { erro "$*"; exit 1; }
 sim() { local x; echo -en "  ${a}$1${z} ${c}[S/n]${z}: "; read -r x || return 1; [[ -z "$x" || "$x" =~ ^[sSyY] ]]; }
 
-CRM="" POSTIZ="" OPENREPLY="" SO="" MODO=tudo FALHAS=()
+DOMINIO="" SKILLS="" CRM="" POSTIZ="" OPENREPLY="" SO="" MODO=tudo FALHAS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --crm|--postiz|--openreply|--so) [ $# -ge 2 ] || morrer "falta o valor de $1"
-      case "$1" in --crm) CRM=$2 ;; --postiz) POSTIZ=$2 ;; --openreply) OPENREPLY=$2 ;; --so) SO=$2 ;; esac; shift 2 ;;
+    --dominio|--skills|--crm|--postiz|--openreply|--so) [ $# -ge 2 ] || morrer "falta o valor de $1"
+      case "$1" in --dominio) DOMINIO=$2 ;; --skills) SKILLS=$2 ;; --crm) CRM=$2 ;; --postiz) POSTIZ=$2 ;; --openreply) OPENREPLY=$2 ;; --so) SO=$2 ;; esac; shift 2 ;;
     --conectar) MODO=conectar; shift ;;
     --status) MODO=status; shift ;;
-    *) morrer "opção desconhecida: $1 (use --crm, --postiz, --openreply, --so, --conectar ou --status)" ;;
+    *) morrer "opção desconhecida: $1 (rode sem nenhuma: ele pergunta o que precisa)" ;;
   esac
 done
 [ "$(id -u)" != 0 ] || morrer "Rode com o seu usuário normal, sem sudo. Para instalar o servidor, use o comando da VPS (britto)."
@@ -106,6 +108,10 @@ passo_programas() {
   if [ ${#falta[@]} -gt 0 ]; then
     info "instalando o básico do Ubuntu: ${falta[*]} (pede a sua senha)"
     sudo apt-get update -qq </dev/null && sudo apt-get install -y -qq ca-certificates "${falta[@]}" </dev/null >/dev/null || morrer "não consegui instalar: ${falta[*]}"
+  fi
+  if [ -z "$SO" ]; then
+    info "Programas: Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot"
+    sim "Instalar todos? (n = escolher um por um)" && SO=$PROGS
   fi
   for p in $PROGS; do
     if [ -n "$SO" ]; then [[ " $SO " == *" $p "* ]] || continue; fi
@@ -245,16 +251,81 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
   done
 }
 
+responde() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 -X POST -H 'Content-Type: application/json' -d '{}' "https://$1")" = 401 ]; }   # conector no ar exige login
+
+procurar() { # acha no domínio os endereços que o Britto Wizard usa
+  local d s; d=$(limpar_host "$1") || { erro "isso não parece um domínio"; return 1; }
+  d=${d#www.}; for s in mcp crm api-crm post postiz direct openreply portainer whatsapp; do d=${d#"$s".}; done
+  info "procurando em $d…"
+  if responde "mcp.$d/mcp"; then CRM="mcp.$d"; ok "CRM: $CRM"; fi
+  for s in post postiz; do if responde "$s.$d/api/mcp"; then POSTIZ="$s.$d"; ok "Postiz: $POSTIZ"; break; fi; done
+  for s in direct openreply; do if responde "$s.$d/api/mcp"; then OPENREPLY="$s.$d"; ok "OpenReply: $OPENREPLY"; break; fi; done
+  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "não achei nada do Britto Wizard em $d (a VPS já está instalada e com o DNS apontado?)"; return 1; }
+}
+
+passo_skills() { # grátis: as do repositório público. Pacote: zip ou link recebido na área de acesso.
+  local tmp n=0 i=0 s nome alvo dest t
+  echo; info "Skills (passo a passo pronto que a IA segue)"
+  if [ -z "$SKILLS" ]; then
+    SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip 2>/dev/null | head -1)
+    echo -en "  ${a}Pacote de skills: arquivo .zip ou link da área de acesso${z} ${c}[${SKILLS:-Enter usa só as grátis}]${z}: "; read -r s; SKILLS=${s:-$SKILLS}
+  fi
+  tmp=$(mktemp -d) || return 1
+  # só a pasta skills do repositório (o resto é grande)
+  { git clone -q --depth 1 --filter=blob:none --sparse --branch "${BRITTO_REF:-main}" https://github.com/sistemabritto/crm-wizard.git "$tmp/r" </dev/null \
+    && git -C "$tmp/r" sparse-checkout set skills </dev/null && mv "$tmp/r/skills" "$tmp/skills"; } 2>/dev/null \
+    || { erro "não consegui baixar as skills grátis"; FALHAS+=("skills grátis"); }
+  if [ -n "$SKILLS" ]; then
+    if [[ "$SKILLS" == https://* ]]; then curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$tmp/p.zip" "$SKILLS"; else cp -- "${SKILLS/#\~/$HOME}" "$tmp/p.zip"; fi 2>/dev/null
+    python3 -I - "$tmp/p.zip" "$tmp" <<'PY' || { erro "pacote de skills inválido ou não encontrado"; FALHAS+=("pacote de skills"); }
+import stat, sys, zipfile
+try:
+    z = zipfile.ZipFile(sys.argv[1]); infos = z.infolist()
+except (OSError, zipfile.BadZipFile):
+    sys.exit(1)
+if len(infos) > 2000 or sum(i.file_size for i in infos) > 200 * 1024 * 1024:
+    sys.exit(1)
+for i in infos:
+    if i.filename.startswith("/") or "\\" in i.filename or ".." in i.filename.split("/") or stat.S_ISLNK(i.external_attr >> 16):
+        sys.exit(1)
+quais = [i for i in infos if i.filename.startswith("skills/")]
+if not any(i.filename.endswith("/SKILL.md") for i in quais):
+    sys.exit(1)
+z.extractall(sys.argv[2], quais)
+PY
+  fi
+  # .agents/skills: Codex, Cursor e OpenCode. O Claude Code e o Hermes leem das pastas deles.
+  for dest in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.hermes/skills"; do
+    [[ "$dest" == *.hermes* ]] && ! tem hermes && continue
+    [[ "$dest" == *.claude* ]] && ! tem claude && continue
+    mkdir -p "$dest"; n=0; i=0
+    for s in "$tmp"/skills/*/; do
+      [ -f "$s/SKILL.md" ] || continue
+      nome=$(basename "$s"); alvo="$dest/$nome"
+      diff -rq "$s" "$alvo" >/dev/null 2>&1 && { i=$((i + 1)); continue; }
+      if [ -e "$alvo" ] || [ -L "$alvo" ]; then t="$(dirname "$dest")/skills-antes-britto/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$t" && mv "$alvo" "$t/" || { FALHAS+=("skill $nome"); continue; }; fi
+      if cp -R "${s%/}" "$alvo"; then n=$((n + 1)); else FALHAS+=("skill $nome"); fi
+    done
+    ok "${dest/#$HOME/\~}: $n novas, $i já estavam"
+  done
+  rm -rf "$tmp"
+}
+
 passo_conexoes() {
   local x k linha
-  echo; info "Conexões com a sua VPS (os endereços saem de: britto-wizard conexoes)"
+  echo; info "Ligar na sua VPS"
   if [ -z "$CRM$POSTIZ$OPENREPLY" ]; then
-    echo -en "  ${a}Endereço do conector do CRM (ex.: mcp.seudominio.com.br; Enter pula)${z}: "; read -r CRM
-    echo -en "  ${a}Endereço do Postiz (Enter pula)${z}: "; read -r POSTIZ
-    echo -en "  ${a}Endereço do OpenReply (Enter pula)${z}: "; read -r OPENREPLY
+    if [ -n "$DOMINIO" ]; then procurar "$DOMINIO"
+    else
+      while :; do
+        echo -en "  ${a}Domínio do seu negócio (ex.: seudominio.com.br; Enter pula)${z}: "; read -r x || break
+        [ -n "$x" ] || break
+        procurar "$x" && break
+      done
+    fi
   fi
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
-  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhum endereço válido informado; ligue depois com --conectar"; return 0; }
+  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhuma VPS ligada agora; quando ela estiver pronta, rode este comando de novo"; return 0; }
   if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
   if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
   if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
@@ -282,7 +353,7 @@ situacao() {
 
 echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
 [ "$MODO" = status ] && { situacao; exit 0; }
-[ "$MODO" = conectar ] || passo_programas
+[ "$MODO" = conectar ] || { passo_programas; passo_skills; }
 passo_conexoes
 echo; info "Agora entre na sua conta em cada programa (abra um terminal novo antes; nos programas com janela, saia e entre no Ubuntu):"
 for p in $PROGS; do tem "$p" && echo "    $(nome "$p"): $(entrar "$p")"; done

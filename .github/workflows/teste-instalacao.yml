@@ -1,4 +1,4 @@
-# Instalação real e completa do evo-britto-crm numa VM Ubuntu 24.04 descartável do GitHub, pelo comando
+# Instalação real e completa do evo-britto-crm numa VM Ubuntu 26.04 (e 24.04) descartável do GitHub, pelo comando
 # oficial (curl), seguida de: verificação ponta a ponta, add-on funil e uma SEGUNDA execução do wizard para
 # provar que rodar de novo não quebra nem duplica nada. Roda manualmente ou ao enviar uma branch
 # teste-instalacao/<nome> (ex.: git push origin HEAD:teste-instalacao/minha-mudanca).
@@ -11,7 +11,8 @@ permissions:
   contents: read
 jobs:
   instalar:
-    runs-on: ubuntu-24.04
+    strategy: {fail-fast: false, matrix: {so: [ubuntu-26.04, ubuntu-24.04]}}
+    runs-on: ${{ matrix.so }}
     timeout-minutes: 150
     env:
       BRITTO_REF: ${{ github.ref_name }}
@@ -87,20 +88,25 @@ jobs:
           sudo python3 /opt/britto/wizard/lib/portainer.py ping 2>&1 | cut -c1-300 || true
           for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp britto_postiz_bw-postiz-app britto_postiz_bw-postiz-temporal britto_openreply_bw-openreply-web britto_openreply_bw-openreply-worker; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
           sudo tail -60 /opt/britto/wizard.log | sed -E 's/(senha|password|token|secret)[^ ]*/\1=***/Ig' || true
-  computador:   # britto-local num Ubuntu 24.04 limpo: instala os seis programas, liga tudo e roda de novo
-    runs-on: ubuntu-24.04
+  computador:   # britto-local num Ubuntu limpo: instala os seis programas, liga tudo e roda de novo
+    strategy: {fail-fast: false, matrix: {so: [ubuntu-26.04, ubuntu-24.04]}}
+    runs-on: ${{ matrix.so }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: 1ª execução
-        run: printf 'chave-postiz-teste\nchave-openreply-teste\n' | timeout 35m ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local
+        run: |
+          mkdir -p ~/Downloads p/skills/skill-teste && printf -- '---\nname: skill-teste\ndescription: teste\n---\n' > p/skills/skill-teste/SKILL.md && (cd p && zip -qr ~/Downloads/skills-9.zip skills)
+          printf '\nchave-postiz-teste\nchave-openreply-teste\n' | timeout 35m ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local
       - name: 2ª execução não muda nada
         run: |
           soma() { sha256sum ~/.codex/config.toml ~/.cursor/mcp.json ~/.config/opencode/opencode.json ~/.config/environment.d/90-britto.conf ~/.bashrc; }
           soma > /tmp/antes
-          printf '\n\n' | ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local | tee /tmp/2.out
+          printf '\n\n\n' | ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local | tee /tmp/2.out
           soma | diff /tmp/antes -
           [ "$(grep -c 'já existia' /tmp/2.out)" = 15 ]
           [ "$(stat -c %a ~/.config/environment.d/90-britto.conf)" = 600 ]
           if grep -rqs chave-postiz-teste ~/.claude.json ~/.codex ~/.cursor/mcp.json ~/.config/opencode ~/.hermes/config.yaml; then echo '✘ chave copiada'; exit 1; fi
+          for d in ~/.agents ~/.claude ~/.hermes; do [ -f $d/skills/skill-teste/SKILL.md ] && [ -f $d/skills/site-trackeado/SKILL.md ]; done
+          [ "$(grep -c '0 novas, 2 já' /tmp/2.out)" = 3 ]
           ./britto-local --status

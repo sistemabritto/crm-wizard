@@ -37,6 +37,6 @@ echo "== memória"; docker stats --no-stream --format '{{.MemUsage}} {{.Name}}' 
 X=$(docker exec -e PGPASSWORD="$(grep -m1 ^POSTIZ_DB_PASSWORD= /opt/britto/.env | cut -d= -f2-)" "$(cont pgvector_pgvector)" psql -h pgvector -U bw_postiz -d evocrm -tAc 'select count(*) from users' 2>&1)
 checa "usuário do Postiz não lê os dados do CRM" 'grep -q "permission denied" <<<"$X"'
 C=$(TERM=dumb britto-wizard conexoes 2>&1)
-checa "conexoes mostra os três endereços" 'grep -q "britto-local) --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local" <<<"$C"'
+checa "conexoes pede só o domínio" 'grep -q "responda: teste.local" <<<"$C"'
 checa ".env continua 600" '[ "$(stat -c %a /opt/britto/.env)" = 600 ]'
 echo "== resultado: $falhas falha(s)"; exit "$falhas"

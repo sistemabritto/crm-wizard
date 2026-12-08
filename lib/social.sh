@@ -248,14 +248,17 @@ credenciais() { # credenciais [grupo]
 
 ## -------------------------------------------------------------------- conexões
 conexoes() { # endereços para ligar o computador; nenhum segredo
-  local m p o cmd
+  local m="" p="" o="" cmd
   stack_existe evocrm_mcp && m=$(env_get HOST_MCP); stack_existe $ST_POSTIZ && p=$(env_get HOST_POSTIZ); stack_existe $ST_OPENREPLY && o=$(env_get HOST_OPENREPLY)
   cabecalho "Conexões · do servidor para o seu computador"
   [ -n "${m:-}" ] && info "CRM (+ WhatsApp e Jornadas): https://$m/mcp   entra com a senha do conector (britto-wizard resumo)"
   [ -n "${p:-}" ] && info "Postiz:    https://$p/api/mcp   chave em Postiz › Settings › Public API"
   [ -n "${o:-}" ] && info "OpenReply: https://$o/api/mcp   chave em https://$o/integrations (vale até 90 dias; só leitura)"
   [ -n "${m:-}${p:-}${o:-}" ] || { aviso "nenhum conector instalado ainda"; return 1; }
-  cmd="bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)${m:+ --crm $m}${p:+ --postiz $p}${o:+ --openreply $o}"
+  cmd="bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)"
   echo; info "No SEU COMPUTADOR (Ubuntu), rode:"; echo; echo "$cmd"; echo
-  info "Ele instala os programas que você escolher (Claude Code, Codex, Cursor, OpenCode, Hermes, OpenBot) e já liga estes endereços."
+  local d=${m#mcp.}
+  if [ -n "${m:-}" ] && [ "$m" = "mcp.$d" ] && [[ "${p:-post.$d}" = "post.$d" && "${o:-direct.$d}" = "direct.$d" ]]; then info "Quando ele perguntar o domínio, responda: $d"
+  else info "Você usou endereços próprios: acrescente no fim do comando:${m:+ --crm $m}${p:+ --postiz $p}${o:+ --openreply $o}"; fi
+  info "Ele instala Claude Code, Codex, Cursor, OpenCode, Hermes, OpenBot e as skills, e já liga tudo nesta VPS."
 }

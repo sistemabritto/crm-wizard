@@ -2,7 +2,7 @@
 
 # Britto Wizard
 
-Instalador do **evo-britto-crm**: CRM com WhatsApp, agentes de IA, funil de tráfego e conector MCP, em uma VPS **Ubuntu 24.04**. **Núcleo grátis:** CRM + WhatsApp + MCP. O resto entra como **add-on**.
+Instalador do **evo-britto-crm**: CRM com WhatsApp, agentes de IA, funil de tráfego e conector MCP, em uma VPS **Ubuntu 26.04** (o 24.04 também serve). **Núcleo grátis:** CRM + WhatsApp + MCP. O resto entra como **add-on**.
 
 Fork do [SetupOrion](https://github.com/oriondesign2015/SetupOrion) (MIT) da **OrionDesign**: a estrutura, o Traefik + Portainer e o deploy de stacks pela API do Portainer vêm de lá. Os scripts originais (`Setup`, `SetupOrion`, `README-SetupOrion.md`) continuam neste repositório e seguem sincronizados. Créditos à OrionDesign.
 
@@ -30,7 +30,7 @@ O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dep
 
 **Ligar as credenciais:** `britto-wizard credenciais` mostra o que falta (e-mail, Instagram, Facebook, YouTube, TikTok...), dá os endereços para colar em cada rede e aplica as chaves ([guia 10](docs/10-redes-sociais.md)).
 
-**Seu computador:** `britto-wizard conexoes` imprime o comando que instala Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot no Ubuntu, já ligados ao CRM, Postiz e OpenReply ([guia 11](docs/11-seu-computador.md)).
+**Seu computador:** `britto-wizard conexoes` mostra o comando que instala Claude Code, Codex, Cursor, OpenCode, Hermes, OpenBot e as skills no Ubuntu, já ligados ao CRM, Postiz e OpenReply ([guia 11](docs/11-seu-computador.md)).
 
 Depois: `britto-wizard status | atualizar | mcp | fechar | addon | credenciais | conexoes | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`. **Pode rodar de novo** quantas vezes quiser: o que já existe é pulado e a senha do MCP é mantida (troca: `britto-wizard mcp --nova-senha`).
 

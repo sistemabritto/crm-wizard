@@ -104,6 +104,6 @@ checa "RESUMO com permissão 600" '[ "$(stat -c %a /opt/britto/RESUMO.txt)" = 60
 checa "nenhum segredo sem gerar" '! grep -q __GERAR /opt/britto/.env'
 checa "comando britto-wizard instalado" 'command -v britto-wizard >/dev/null'
 checa "imagens do CRM = as fixadas no wizard" '[ "$(docker service inspect evocrm_evocrm_crm --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}")" = "$(grep -m1 ^IMG_CRM= /opt/britto/.env | cut -d= -f2-)" ]'
-checa "conector MCP na versão 1.0.0" 'docker service inspect evocrm_mcp_mcp --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}" | grep -q evocrm-mcp:1.0.0' 
+checa "conector MCP em latest" 'docker service inspect evocrm_mcp_mcp --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}" | grep -q evocrm-mcp:latest' 
 
 echo "== resultado: $falhas falha(s)"; exit "$falhas"
