@@ -123,12 +123,13 @@ limpar_host() { # aceita https://host/qualquer e devolve só o host; erro se nã
 }
 
 chave() { # chave VARIÁVEL "onde pegar": pergunta sem mostrar e grava no arquivo 600
-  local x tmp; tem_chave "$1" && x="já configurada, Enter mantém" || x="Enter pula"
+  local x tmp=""; tem_chave "$1" && x="já configurada, Enter mantém" || x="Enter pula"
   echo -en "  ${a}$2${z} ${c}[$x]${z}: "; IFS= read -rs x; echo; x=${x//[[:space:]]/}
   [ -n "$x" ] || return 0
   [[ "$x" =~ ^[A-Za-z0-9._~+/=-]{8,}$ ]] || { erro "isso não parece uma chave; nada foi gravado"; FALHAS+=("$1"); return 1; }
-  mkdir -p "$(dirname "$CHAVES")"; tmp=$(umask 077; mktemp "$(dirname "$CHAVES")/.britto.XXXXXX") || return 1
-  { grep -v "^$1=" "$CHAVES" 2>/dev/null; printf '%s=%s\n' "$1" "$x"; } > "$tmp"; mv "$tmp" "$CHAVES"
+  mkdir -p "$(dirname "$CHAVES")"; tmp=$(umask 077; mktemp "$(dirname "$CHAVES")/.britto.XXXXXX") \
+    && { grep -v "^$1=" "$CHAVES" 2>/dev/null; printf '%s=%s\n' "$1" "$x"; } > "$tmp" && mv "$tmp" "$CHAVES" && grep -qxF "$1=$x" "$CHAVES" \
+    || { rm -f "${tmp:-}"; erro "não consegui gravar a chave em $CHAVES"; FALHAS+=("$1"); return 1; }
 }
 tem_chave() { grep -q "^$1=." "$CHAVES" 2>/dev/null; }
 
@@ -255,8 +256,8 @@ passo_conexoes() {
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhum endereço válido informado; ligue depois com --conectar"; return 0; }
   if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
-  if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)"; tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
-  if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)"; tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
+  if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
+  if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
   if [ -f "$CHAVES" ]; then
     chmod 600 "$CHAVES"
     # shellcheck disable=SC2016

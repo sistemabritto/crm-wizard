@@ -733,6 +733,7 @@ addon() {
 atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar nada nem apagar dados
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v falhas=()
   [ -d "$D" ] && stack_existe evocrm || morrer "nenhum CRM instalado por este wizard nesta VPS"
+  travar || exit 1
   cabecalho "Atualizar para as versões do wizard"
   cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)" || morrer "não consegui guardar uma cópia do $ENVF; nada foi alterado"
   mesclar_env "$D/env.example"

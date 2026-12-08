@@ -12,8 +12,12 @@ confirmar_nao() { # confirmar_nao "Pergunta" (padrão N)
 host_valido() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; }
 email_valido() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; }
 
+travar() { # um comando por vez mexendo no .env e nas stacks
+  exec 9>"$BASE/.wizard.lock" && flock -n 9 || { erro "outro comando do britto-wizard está rodando nesta VPS; espere ele terminar"; return 1; }
+}
+
 social_base() { # social_base arquivo.env palavra-de-outra-instalação
-  exec 9>"$BASE/.social.lock" && flock -n 9 || { erro "outra instalação de add-on está rodando nesta VPS; espere ela terminar"; return 1; }
+  travar || return 1
   if [ "$DRY" != 1 ]; then
     stack_existe pgvector || { erro "este add-on usa o banco do CRM (stack pgvector); instale o CRM primeiro"; return 1; }
     local outra; outra=$(docker service ls --format '{{.Name}}' | grep -iE "$2" | grep -v '^britto_' | head -3 | xargs)
@@ -37,6 +41,7 @@ perguntar_host() { # perguntar_host CHAVE "Pergunta" subdomínio
   local h atual; atual=$(env_get "$1"); [ -n "$atual" ] || atual="$3.$(env_get HOST_CRM | sed 's/^crm\.//')"
   perguntar h "$2" "$atual"; h=${h,,}
   host_valido "$h" || { erro "endereço inválido: use só o domínio, sem https:// (ex.: $atual)"; return 1; }
+  if grep -E '^HOST_[A-Z_]+=' "$ENVF" | grep -v "^$1=" | cut -d= -f2- | grep -qxF "$h"; then erro "$h já é usado por outro programa desta VPS; escolha outro endereço"; return 1; fi
   checar_dns "$h"; env_set "$1" "$h"
 }
 
@@ -207,6 +212,7 @@ cred_aplicar() { # cred_aplicar alvo...: reinicia só quem está instalado e usa
 credenciais() { # credenciais [grupo]
   local g=${1:-} i=1 c k r v mudou=0 lista; read -ra lista <<<"$CREDS"
   [ -f "$ENVF" ] || { erro "nada instalado ainda nesta VPS"; return 1; }
+  travar || return 1
   mesclar_env "$S/credenciais.env"
   cabecalho "Credenciais"
   if [ -z "$g" ]; then
