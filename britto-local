@@ -254,8 +254,10 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
 responde() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 -X POST -H 'Content-Type: application/json' -d '{}' "https://$1")" = 401 ]; }   # conector no ar exige login
 
 procurar() { # acha no domínio os endereços que o Britto Wizard usa
-  local d s; d=$(limpar_host "$1") || { erro "isso não parece um domínio"; return 1; }
-  d=${d#www.}; for s in mcp crm api-crm post postiz direct openreply portainer whatsapp; do d=${d#"$s".}; done
+  local d s b; d=$(limpar_host "$1") || { erro "isso não parece um domínio"; return 1; }
+  # Colou um endereço inteiro (ex.: crm.seudominio.com.br)? Tenta como veio e, se não houver nada, sem o começo.
+  b=${d#www.}; for s in mcp crm api-crm post postiz direct openreply portainer whatsapp; do b=${b#"$s".}; done
+  if [ "$b" != "$d" ] && [[ "$b" == *.* ]] && ! responde "mcp.$d/mcp" && ! responde "post.$d/api/mcp" && ! responde "direct.$d/api/mcp"; then d=$b; fi
   info "procurando em $d…"
   if responde "mcp.$d/mcp"; then CRM="mcp.$d"; ok "CRM: $CRM"; fi
   for s in post postiz; do if responde "$s.$d/api/mcp"; then POSTIZ="$s.$d"; ok "Postiz: $POSTIZ"; break; fi; done
@@ -267,7 +269,7 @@ passo_skills() { # grátis: as do repositório público. Pacote: zip ou link rec
   local tmp n=0 i=0 s nome alvo dest t
   echo; info "Skills (passo a passo pronto que a IA segue)"
   if [ -z "$SKILLS" ]; then
-    SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip 2>/dev/null | head -1)
+    SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip "$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"/skills-*.zip 2>/dev/null | head -1)
     echo -en "  ${a}Pacote de skills: arquivo .zip ou link da área de acesso${z} ${c}[${SKILLS:-Enter usa só as grátis}]${z}: "; read -r s; SKILLS=${s:-$SKILLS}
   fi
   tmp=$(mktemp -d) || return 1
@@ -277,12 +279,12 @@ passo_skills() { # grátis: as do repositório público. Pacote: zip ou link rec
     || { erro "não consegui baixar as skills grátis"; FALHAS+=("skills grátis"); }
   if [ -n "$SKILLS" ]; then
     if [[ "$SKILLS" == https://* ]]; then curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$tmp/p.zip" "$SKILLS"; else cp -- "${SKILLS/#\~/$HOME}" "$tmp/p.zip"; fi 2>/dev/null
-    python3 -I - "$tmp/p.zip" "$tmp" <<'PY' || { erro "pacote de skills inválido ou não encontrado"; FALHAS+=("pacote de skills"); }
+    python3 -I - "$tmp/p.zip" "$tmp/pacote" <<'PY' || { rm -rf "$tmp/pacote"; erro "pacote de skills inválido ou não encontrado"; FALHAS+=("pacote de skills"); }
 import stat, sys, zipfile
 try:
     z = zipfile.ZipFile(sys.argv[1]); infos = z.infolist()
 except (OSError, zipfile.BadZipFile):
-    sys.exit(1)
+    sys.exit(1)   # o resto, se falhar, também sai com erro e a pasta é descartada
 if len(infos) > 2000 or sum(i.file_size for i in infos) > 200 * 1024 * 1024:
     sys.exit(1)
 for i in infos:
@@ -299,7 +301,7 @@ PY
     [[ "$dest" == *.hermes* ]] && ! tem hermes && continue
     [[ "$dest" == *.claude* ]] && ! tem claude && continue
     mkdir -p "$dest"; n=0; i=0
-    for s in "$tmp"/skills/*/; do
+    for s in "$tmp"/skills/*/ "$tmp"/pacote/skills/*/; do
       [ -f "$s/SKILL.md" ] || continue
       nome=$(basename "$s"); alvo="$dest/$nome"
       diff -rq "$s" "$alvo" >/dev/null 2>&1 && { i=$((i + 1)); continue; }
