@@ -95,12 +95,12 @@ def render(path, env_file):
 
     def sub(m):
         k = m.group(1)
-        if k in env:
-            return env[k]
+        if k in env:   # ${VAR:q}: para usar dentro de "aspas" no YAML (senha com ", \\ ou $ não quebra a stack)
+            return json.dumps(env[k], ensure_ascii=False)[1:-1].replace('$', '$$') if m.group(2) else env[k]
         missing.add(k)
         return m.group(0)
 
-    out = re.sub(r'(?<!\$)\$\{([A-Z0-9_]+)\}', sub, text)
+    out = re.sub(r'(?<!\$)\$\{([A-Z0-9_]+)(:q)?\}', sub, text)
     if missing:
         sys.exit('Variáveis sem valor no .env: ' + ', '.join(sorted(missing)))
     return out

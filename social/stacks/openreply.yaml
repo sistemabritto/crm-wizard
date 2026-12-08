@@ -1,0 +1,65 @@
+# OpenReply / ManyLink: palavra-chave no comentário do Instagram -> Direct automático (britto-wizard addon openreply).
+# Nomes com prefixo bw-: na rede compartilhada, um nome curto ("redis", "web") pode cair no serviço de outra stack.
+version: "3.8"
+x-env: &env
+  NODE_ENV: production
+  NEXTAUTH_URL: "https://${HOST_OPENREPLY}"
+  NEXTAUTH_SECRET: "${OPENREPLY_NEXTAUTH_SECRET}"
+  CRON_SECRET: "${OPENREPLY_CRON_SECRET}"
+  CRON_BASE_URL: "http://bw-openreply-web:3000"
+  ENCRYPTION_KEY: "${OPENREPLY_ENCRYPTION_KEY}"
+  DATABASE_URL: "postgresql://bw_openreply:${OPENREPLY_DB_PASSWORD}@pgvector:5432/bw_openreply"
+  REDIS_URL: "redis://:${OPENREPLY_REDIS_PASSWORD}@bw-openreply-redis:6379"
+  EMAIL_SERVER: "${OPENREPLY_EMAIL_SERVER:q}"
+  EMAIL_FROM: "${MAILER_SENDER_EMAIL:q}"
+  ALLOWED_EMAILS: "${OPENREPLY_ALLOWED_EMAILS:q}"
+  META_GRAPH_API_VERSION: v25.0
+  INSTAGRAM_APP_ID: "${INSTAGRAM_APP_ID:q}"
+  INSTAGRAM_APP_SECRET: "${INSTAGRAM_APP_SECRET:q}"
+  FACEBOOK_APP_SECRET: "${FACEBOOK_APP_SECRET:q}"
+  WEBHOOK_VERIFY_TOKEN: "${OPENREPLY_WEBHOOK_TOKEN}"
+services:
+  bw-openreply-web:
+    image: ${IMG_OPENREPLY}
+    command: ["sh", "-c", "npx prisma migrate deploy && exec npm run start"]
+    environment: *env
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 768M}}
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=network_public
+        - traefik.http.routers.bw-openreply.rule=Host(`${HOST_OPENREPLY}`)
+        - traefik.http.routers.bw-openreply.entrypoints=websecure
+        - traefik.http.routers.bw-openreply.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.bw-openreply.service=bw-openreply
+        - traefik.http.services.bw-openreply.loadbalancer.server.port=3000
+  bw-openreply-worker:   # envia os Directs
+    image: ${IMG_OPENREPLY}
+    command: ["npm", "run", "worker"]
+    environment: *env
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 512M}}
+  bw-openreply-cron:     # renova o token do Instagram todo dia; sem ele as automações param em ~60 dias
+    image: ${IMG_OPENREPLY}
+    command: ["sh", "scripts/cron.sh"]
+    environment: *env
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 128M}}
+  bw-openreply-redis:
+    image: ${IMG_SOCIAL_REDIS}
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${OPENREPLY_REDIS_PASSWORD}"]
+    volumes: [bw_openreply_redis:/data]
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 256M}}
+volumes:
+  bw_openreply_redis: {external: true, name: bw_openreply_redis}
+networks:
+  network_public: {external: true, name: network_public}

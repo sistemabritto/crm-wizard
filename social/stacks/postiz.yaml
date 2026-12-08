@@ -1,0 +1,83 @@
+# Postiz: agenda e publica nas redes (britto-wizard addon postiz).
+# Temporal próprio, com busca no pgvector em vez do Elasticsearch (~550 MB a menos). SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES é
+# obrigatório: o Postgres aceita só 3 atributos de texto e o Postiz cria 2. Nunca aponte para o Temporal das Jornadas.
+version: "3.8"
+services:
+  bw-postiz-app:
+    image: ${IMG_POSTIZ}
+    environment:
+      MAIN_URL: "https://${HOST_POSTIZ}"
+      FRONTEND_URL: "https://${HOST_POSTIZ}"
+      NEXT_PUBLIC_BACKEND_URL: "https://${HOST_POSTIZ}/api"
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      DATABASE_URL: "postgresql://bw_postiz:${POSTIZ_DB_PASSWORD}@pgvector:5432/bw_postiz"
+      REDIS_URL: "redis://:${POSTIZ_REDIS_PASSWORD}@bw-postiz-redis:6379"
+      TEMPORAL_ADDRESS: bw-postiz-temporal:7233
+      JWT_SECRET: "${POSTIZ_JWT_SECRET}"
+      IS_GENERAL: "true"
+      DISABLE_REGISTRATION: "true"   # só a 1ª conta, criada pelo wizard antes de o endereço ficar público
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_STATIC_DIRECTORY: /uploads
+      NX_ADD_PLUGINS: "false"
+      API_LIMIT: "30"
+      INSTAGRAM_APP_ID: "${INSTAGRAM_APP_ID:q}"
+      INSTAGRAM_APP_SECRET: "${INSTAGRAM_APP_SECRET:q}"
+      FACEBOOK_APP_ID: "${FACEBOOK_APP_ID:q}"
+      FACEBOOK_APP_SECRET: "${FACEBOOK_APP_SECRET:q}"
+      THREADS_APP_ID: "${THREADS_APP_ID:q}"
+      THREADS_APP_SECRET: "${THREADS_APP_SECRET:q}"
+      YOUTUBE_CLIENT_ID: "${YOUTUBE_CLIENT_ID:q}"
+      YOUTUBE_CLIENT_SECRET: "${YOUTUBE_CLIENT_SECRET:q}"
+      TIKTOK_CLIENT_ID: "${TIKTOK_CLIENT_ID:q}"
+      TIKTOK_CLIENT_SECRET: "${TIKTOK_CLIENT_SECRET:q}"
+      LINKEDIN_CLIENT_ID: "${LINKEDIN_CLIENT_ID:q}"
+      LINKEDIN_CLIENT_SECRET: "${LINKEDIN_CLIENT_SECRET:q}"
+      X_API_KEY: "${X_API_KEY:q}"
+      X_API_SECRET: "${X_API_SECRET:q}"
+      OPENAI_API_KEY: "${POSTIZ_OPENAI_API_KEY:q}"
+    volumes: [bw_postiz_config:/config, bw_postiz_uploads:/uploads]
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 3G}}
+      labels:
+        - traefik.enable=${POSTIZ_PUBLICO}
+        - traefik.docker.network=network_public
+        - traefik.http.routers.bw-postiz.rule=Host(`${HOST_POSTIZ}`)
+        - traefik.http.routers.bw-postiz.entrypoints=websecure
+        - traefik.http.routers.bw-postiz.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.bw-postiz.service=bw-postiz
+        - traefik.http.services.bw-postiz.loadbalancer.server.port=5000
+  bw-postiz-temporal:
+    image: ${IMG_SOCIAL_TEMPORAL}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: bw_postiz
+      POSTGRES_PWD: "${POSTIZ_DB_PASSWORD}"
+      POSTGRES_SEEDS: pgvector
+      DBNAME: bw_postiz_temporal
+      VISIBILITY_DBNAME: bw_postiz_temporal_visibility
+      SKIP_DB_CREATE: "true"
+      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: "true"
+      DEFAULT_NAMESPACE: default
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 512M}}
+  bw-postiz-redis:
+    image: ${IMG_SOCIAL_REDIS}
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${POSTIZ_REDIS_PASSWORD}"]
+    volumes: [bw_postiz_redis:/data]
+    networks: [network_public]
+    deploy:
+      placement: {constraints: [node.role == manager]}
+      resources: {limits: {memory: 256M}}
+volumes:
+  bw_postiz_config: {external: true, name: bw_postiz_config}
+  bw_postiz_uploads: {external: true, name: bw_postiz_uploads}
+  bw_postiz_redis: {external: true, name: bw_postiz_redis}
+networks:
+  network_public: {external: true, name: network_public}

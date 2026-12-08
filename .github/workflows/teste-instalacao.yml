@@ -26,7 +26,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
       - name: DNS de teste
-        run: echo "127.0.0.1 portainer.teste.local crm.teste.local api-crm.teste.local whatsapp.teste.local mcp.teste.local assinatura.teste.local" | sudo tee -a /etc/hosts
+        run: echo "127.0.0.1 portainer.teste.local crm.teste.local api-crm.teste.local whatsapp.teste.local mcp.teste.local assinatura.teste.local direct.teste.local post.teste.local" | sudo tee -a /etc/hosts
       - name: 1ª execução do Britto Wizard (comando oficial)
         run: |
           set +e
@@ -49,6 +49,20 @@ jobs:
           [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 2ª vez (saída $rc)"; exit 1; }
           sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
           sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}' | sudo tee /tmp/senha-mcp-antes.txt
+      - name: Redes sociais (OpenReply e Postiz, duas vezes) e credenciais
+        env:
+          SEGREDO: 'a"b\c$d${E}''f#g:h'
+        run: |
+          limpa() { sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E '✔|✘|!' || true; }
+          roda() { set +e; sudo timeout 25m britto-wizard "$@" > social.out 2>&1; rc=$?; set -e; limpa < social.out; [ "$rc" = 0 ] || { echo "✘ falhou: $*"; exit 1; }; }
+          # respostas: endereço, (DNS de teste) continuar, e-mail
+          printf '\ns\nadmin@exemplo.com.br\n' | roda addon manylink
+          printf '\ns\nadmin@exemplo.com.br\n' | roda addon postiz
+          printf '%s\n' 123456 "$SEGREDO" | roda credenciais instagram
+          sudo SEGREDO="$SEGREDO" bash tests/verificar-social.sh
+          printf '\ns\n\n' | roda addon openreply
+          printf '\ns\n' | roda addon postiz
+          sudo SEGREDO="$SEGREDO" bash tests/verificar-social.sh
       - name: 2ª execução do Britto Wizard (idempotência e retomada)
         run: |
           # simula uma 1ª execução interrompida antes de fechar o cadastro: o .env diz "fechado", a stack no ar não
@@ -71,5 +85,21 @@ jobs:
           sudo docker events --since 90m --until 0s --filter type=service --filter service=evocrm_mcp_mcp --format '{{.Time}} {{.Action}} {{json .Actor.Attributes}}' 2>/dev/null | cut -c1-300 | tail -15 || true
           for s in traefik_portainer traefik_agent; do echo "== log $s"; sudo docker service logs --tail 40 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|setup_token' | cut -c1-300; done
           sudo python3 /opt/britto/wizard/lib/portainer.py ping 2>&1 | cut -c1-300 || true
-          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
+          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp britto_postiz_bw-postiz-app britto_postiz_bw-postiz-temporal britto_openreply_bw-openreply-web britto_openreply_bw-openreply-worker; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
           sudo tail -60 /opt/britto/wizard.log | sed -E 's/(senha|password|token|secret)[^ ]*/\1=***/Ig' || true
+  computador:   # britto-local num Ubuntu 24.04 limpo: instala os seis programas, liga tudo e roda de novo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: 1ª execução
+        run: printf 'chave-postiz-teste\nchave-openreply-teste\n' | timeout 35m ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local
+      - name: 2ª execução não muda nada
+        run: |
+          soma() { sha256sum ~/.codex/config.toml ~/.cursor/mcp.json ~/.config/opencode/opencode.json ~/.config/environment.d/90-britto.conf ~/.bashrc; }
+          soma > /tmp/antes
+          printf '\n\n' | ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local | tee /tmp/2.out
+          soma | diff /tmp/antes - && [ "$(grep -c 'já existia' /tmp/2.out)" = 15 ]
+          [ "$(stat -c %a ~/.config/environment.d/90-britto.conf)" = 600 ]
+          ! grep -rqs chave-postiz-teste ~/.claude.json ~/.codex ~/.cursor/mcp.json ~/.config/opencode ~/.hermes/config.yaml
+          ./britto-local --status
