@@ -13,6 +13,7 @@ Credenciais lidas de /root/dados_vps/dados_portainer (formato do SetupOrion, com
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import time
@@ -24,6 +25,12 @@ CTX = ssl.create_default_context()
 CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE  # certificado do Let's Encrypt pode ainda não ter saído na 1ª execução
 
+# O Portainer roda nesta mesma VPS: a conexão vai sempre ao Traefik local (o domínio fica só no SNI e no Host).
+# Assim a senha e o token não saem da máquina, mesmo sem validar o certificado ou com DNS errado.
+_getaddrinfo = socket.getaddrinfo
+socket.getaddrinfo = lambda host, port, *a, **k: _getaddrinfo('127.0.0.1', port, *a, **k)
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=CTX)))
+
 
 def req(base, method, path, body=None, token=None, timeout=120, headers=None):
     data = json.dumps(body).encode() if body is not None else None
@@ -33,7 +40,7 @@ def req(base, method, path, body=None, token=None, timeout=120, headers=None):
         r.add_header(k, v)
     if token:
         r.add_header('Authorization', 'Bearer ' + token)
-    with urllib.request.urlopen(r, timeout=timeout, context=CTX) as resp:
+    with urllib.request.urlopen(r, timeout=timeout) as resp:
         raw = resp.read()
         return json.loads(raw) if raw else None
 
@@ -47,10 +54,28 @@ def dados():
     return 'https://' + d['Dominio do portainer'].replace('https://', ''), d['Usuario'], d['Senha']
 
 
+def criar_endpoint(base, token):
+    """Cria o ambiente 'primary' apontando para o agente do Swarm. Na 1ª subida o Portainer pode nascer antes do agente
+    e não criar o ambiente do -H; aqui ele é criado pela API (mesmo efeito do -H tcp://tasks.agent:9001)."""
+    campos = {'Name': 'primary', 'EndpointCreationType': '2', 'URL': 'tcp://tasks.agent:9001', 'GroupID': '1',
+              'TLS': 'true', 'TLSSkipVerify': 'true', 'TLSSkipClientVerify': 'true'}
+    limite = 'britto' + os.urandom(8).hex()
+    corpo = ''.join(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in campos.items())
+    corpo = (corpo + f'--{limite}--\r\n').encode()
+    r = urllib.request.Request(base + '/api/endpoints', method='POST', data=corpo)
+    r.add_header('Content-Type', f'multipart/form-data; boundary={limite}')
+    r.add_header('Authorization', 'Bearer ' + token)
+    with urllib.request.urlopen(r, timeout=60) as resp:
+        resp.read()
+
+
 def login():
     base, user, pw = dados()
     token = req(base, 'POST', '/api/auth', {'username': user, 'password': pw})['jwt']
     endpoints = req(base, 'GET', '/api/endpoints', token=token)
+    if not endpoints:
+        criar_endpoint(base, token)
+        endpoints = req(base, 'GET', '/api/endpoints', token=token)
     ep = next((e for e in endpoints if e.get('Name') == 'primary'), endpoints[0] if endpoints else None)
     if not ep:
         sys.exit('Portainer sem endpoint (o agente ainda não subiu?)')

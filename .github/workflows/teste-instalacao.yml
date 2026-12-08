@@ -1,13 +1,20 @@
-# Instalação real e completa do evo-jud-crm numa VM Ubuntu 24.04 descartável do GitHub,
-# pelo comando oficial (curl), seguida da verificação ponta a ponta. Só roda manualmente.
+# Instalação real e completa do evo-britto-crm numa VM Ubuntu 24.04 descartável do GitHub, pelo comando
+# oficial (curl), seguida de: verificação ponta a ponta, add-on funil e uma SEGUNDA execução do wizard para
+# provar que rodar de novo não quebra nem duplica nada. Roda manualmente ou ao enviar uma branch
+# teste-instalacao/<nome> (ex.: git push origin HEAD:teste-instalacao/minha-mudanca).
 name: teste-instalacao
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: ['teste-instalacao/**']
 permissions:
   contents: read
 jobs:
   instalar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
+    env:
+      BRITTO_REF: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Máquina
@@ -20,20 +27,49 @@ jobs:
           df -h /
       - name: DNS de teste
         run: echo "127.0.0.1 portainer.teste.local crm.teste.local api-crm.teste.local whatsapp.teste.local mcp.teste.local assinatura.teste.local" | sudo tee -a /etc/hosts
-      - name: Rodar o Britto Wizard (comando oficial)
+      - name: 1ª execução do Britto Wizard (comando oficial)
         run: |
           set +e
-          sudo timeout 75m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-completo.txt > wizard.out 2>&1
+          sudo BRITTO_REF="$BRITTO_REF" timeout 80m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-completo.txt > wizard.out 2>&1
           rc=$?; echo "saída do wizard: $rc"
-          # Só as linhas de status (sem senhas do RESUMO)
           sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard.out | grep -E '✔|✘|!  |Pronto' || true
           exit $rc
-      - name: Verificar a instalação
+      - name: Verificar o núcleo (CRM + WhatsApp + MCP)
         run: sudo bash tests/verificar.sh
+      - name: Add-on funil (1ª vez aplica; 2ª vez não duplica)
+        run: |
+          limpa() { sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; }
+          set +e; sudo britto-wizard addon funil < tests/respostas-addon-funil.txt > addon1.out 2>&1; rc=$?; set -e
+          limpa < addon1.out | grep -E '✔|✘|!|criad' || true
+          [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 1ª vez (saída $rc)"; exit 1; }
+          sudo VERIFICAR_FUNIL=1 bash tests/verificar.sh
+          sudo cp /tmp/britto-dados.json /tmp/antes.json
+          set +e; sudo britto-wizard addon funil < tests/respostas-addon-funil.txt > addon2.out 2>&1; rc=$?; set -e
+          limpa < addon2.out | grep -E '✔|✘|!|criad' || true
+          [ "$rc" = 0 ] || { echo "✘ add-on funil falhou na 2ª vez (saída $rc)"; exit 1; }
+          sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
+          sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}' | sudo tee /tmp/senha-mcp-antes.txt
+      - name: 2ª execução do Britto Wizard (idempotência e retomada)
+        run: |
+          # simula uma 1ª execução interrompida antes de fechar o cadastro: o .env diz "fechado", a stack no ar não
+          sudo docker service update --detach --env-add ENABLE_ACCOUNT_SIGNUP=true evocrm_evocrm_crm >/dev/null
+          set +e
+          sudo BRITTO_REF="$BRITTO_REF" timeout 30m bash -c "bash <(curl -sSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/britto)" < tests/respostas-reexecucao.txt > wizard2.out 2>&1
+          rc=$?; echo "saída do wizard: $rc"
+          sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' wizard2.out | grep -E '✔|✘|!  |Pronto|pulando|já|retomando' || true
+          [ "$rc" = 0 ] || exit $rc
+          grep -q 'retomando a partir da primeira conta' wizard2.out || { echo "✘ a 2ª execução não percebeu o cadastro aberto no ar"; exit 1; }
+      - name: Verificar depois da 2ª execução
+        run: |
+          sudo VERIFICAR_FUNIL=1 COMPARAR_COM=/tmp/antes.json bash tests/verificar.sh
+          [ "$(sudo docker secret inspect britto_mcp_pass_scrypt --format '{{.CreatedAt}}')" = "$(cat /tmp/senha-mcp-antes.txt)" ] && echo "✔ senha do MCP mantida" || { echo "✘ senha do MCP trocada"; exit 1; }
       - name: Diagnóstico (se falhar)
         if: always()
         run: |
           sudo docker service ls || true
-          for s in $(sudo docker service ls --format '{{.Name}}'); do echo "== $s"; sudo docker service ps "$s" --no-trunc --format '{{.CurrentState}} {{.Error}}' | head -3; done
-          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
+          for s in $(sudo docker service ls --format '{{.Name}}'); do echo "== $s"; sudo docker service ps "$s" --no-trunc --format '{{.DesiredState}} {{.CurrentState}} {{.Error}}' | head -4; done
+          sudo docker events --since 90m --until 0s --filter type=service --filter service=evocrm_mcp_mcp --format '{{.Time}} {{.Action}} {{json .Actor.Attributes}}' 2>/dev/null | cut -c1-300 | tail -15 || true
+          for s in traefik_portainer traefik_agent; do echo "== log $s"; sudo docker service logs --tail 40 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|setup_token' | cut -c1-300; done
+          sudo python3 /opt/britto/wizard/lib/portainer.py ping 2>&1 | cut -c1-300 || true
+          for s in evocrm_evocrm_crm evocrm_evocrm_auth evocrm_evocrm_crm_sidekiq evocrm_mcp_mcp; do echo "== log $s"; sudo docker service logs --tail 80 --no-task-ids "$s" 2>&1 | grep -viE 'password|secret|token' | cut -c1-300; done
           sudo tail -60 /opt/britto/wizard.log | sed -E 's/(senha|password|token|secret)[^ ]*/\1=***/Ig' || true

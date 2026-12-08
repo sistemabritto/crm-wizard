@@ -12,7 +12,7 @@
 | `crm` | o CRM |
 | `api-crm` | a API (frontend, webhooks, MCP) |
 | `whatsapp` | Evolution Go (evogo-jud) |
-| `mcp` | conector MCP (opcional) |
+| `mcp` | conector MCP |
 | `assinatura` | DocuSeal (opcional) |
 
 Na Cloudflare, deixe a nuvem **cinza** (sem proxy) até o certificado sair. Depois pode ligar o proxy.
@@ -20,6 +20,6 @@ Na Cloudflare, deixe a nuvem **cinza** (sem proxy) até o certificado sair. Depo
 **Rodar:**
 ```bash
 sudo -i
-bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/britto-wizard/main/britto)
+bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 ```
-Depois da 1ª vez, o comando `britto-wizard` fica instalado (`britto-wizard status`, `britto-wizard mcp`, `britto-wizard template`…).
+Depois da 1ª vez, o comando `britto-wizard` fica instalado (`britto-wizard status`, `britto-wizard mcp`, `britto-wizard addon`…).

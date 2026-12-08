@@ -4,6 +4,7 @@ Guias passo a passo para depois da instalação. Em todos, `crm.seudominio` e `a
 
 | # | Guia | Para quê |
 |---|---|---|
+| 00 | [Do zero ao workshop](00-do-zero-ao-workshop.md) | roteiro completo, em ordem |
 | 01 | [VPS, DNS e requisitos](01-vps-e-dns.md) | antes de rodar o wizard |
 | 02 | [WhatsApp](02-whatsapp.md) | chip comercial e chip de suporte pelo evogo-jud |
 | 03 | [Instagram e Facebook](03-instagram-facebook.md) | Direct e Messenger no CRM |
