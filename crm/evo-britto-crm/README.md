@@ -11,7 +11,7 @@ O CRM que roda na Sistema Britto, empacotado para instalar do zero numa VPS Ubun
 | postgres | `stacks/postgres.yaml` | banco do WhatsApp |
 | evocrm | `stacks/evocrm.yaml` | gateway, auth, crm (evo-britto-crm-api), sidekiqs, core, processor (+ patch de áudio), bot runtime, tela (evo-britto-crm-web), redis, clickhouse, rabbitmq, evoflow |
 | evolution_go | `stacks/evolution-go.yaml` | evogo-jud |
-| evocrm_mcp | `stacks/evocrm-mcp.yaml` | conector MCP 1.0.0 |
+| evocrm_mcp | `stacks/evocrm-mcp.yaml` | conector MCP (mais novo) |
 | docuseal | `stacks/docuseal.yaml` | add-on: assinatura eletrônica |
 | evoflow_jornadas | `stacks/evoflow-jornadas.yaml` | add-on: Jornadas e Campanhas executando (8 GB+ de RAM) |
 
@@ -25,7 +25,7 @@ As mesmas da produção da Sistema Britto em 07/12/2026, fixadas por digest:
 | Tela do CRM | `excarplex/evo-britto-crm-web:f8bc42c` | [evo-jud-crm](https://github.com/sistemabritto/evo-jud-crm) |
 | Evo Flow (Jornadas) | `excarplex/evo-flow-community:e3070ea` | [evo-flow-community](https://github.com/sistemabritto/evo-flow-community) |
 | WhatsApp | `excarplex/evogo-jud:7e6bded` | [evogo-jud](https://github.com/sistemabritto/evogo-jud) |
-| Conector MCP | `excarplex/evocrm-mcp:1.0.0` | [evocrm-mcp](https://github.com/sistemabritto/evocrm-mcp) |
+| Conector MCP | `excarplex/evocrm-mcp:latest` | [evocrm-mcp](https://github.com/sistemabritto/evocrm-mcp) |
 
 Para levar uma VPS já instalada para as versões desta pasta: `britto-wizard atualizar` (não pergunta nada e não apaga dados).
 

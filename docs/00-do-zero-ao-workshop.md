@@ -3,7 +3,7 @@
 Roteiro para sair de uma VPS vazia e chegar com o CRM pronto para ligar a IA. No teste automático a instalação leva uns 6 minutos; numa VPS menor, conte de 20 a 40.
 
 **1. Antes**
-- VPS Ubuntu 24.04 limpa, 4 vCPU, 8 GB de RAM, 80 GB de disco.
+- VPS Ubuntu 26.04 limpa, 4 vCPU, 8 GB de RAM, 80 GB de disco.
 - Seis registros DNS do tipo A para o IP da VPS, sem proxy na Cloudflare: `portainer`, `crm`, `api-crm`, `whatsapp`, `mcp`, `assinatura` (este só se for usar o DocuSeal).
 
 **2. Instalar**
