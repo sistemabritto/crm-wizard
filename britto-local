@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 22.04+). O servidor (VPS) usa o comando "britto".
+#   bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)
+# Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
+# Pode rodar de novo: o que já existe é mantido. Não roda como root.
+#
+# Opções: --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
+#         --so "claude codex cursor opencode hermes openbot"   instala só estes, sem perguntar
+#         --conectar   só liga as conexões     --status   mostra a situação
+set -uo pipefail
+
+PROGS="claude codex cursor opencode hermes openbot"
+CHAVES="$HOME/.config/environment.d/90-britto.conf"   # única cópia das chaves: terminal e programas com janela leem daqui
+export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
+v="\e[92m"; a="\e[93m"; r="\e[91m"; c="\e[90m"; z="\e[0m"
+ok() { echo -e "  ${v}✔${z} $*"; }; info() { echo -e "  • $*"; }; aviso() { echo -e "  ${a}!${z} $*"; }; erro() { echo -e "  ${r}✘ $*${z}"; }
+morrer() { erro "$*"; exit 1; }
+sim() { local x; echo -en "  ${a}$1${z} ${c}[S/n]${z}: "; read -r x || return 1; [[ -z "$x" || "$x" =~ ^[sSyY] ]]; }
+
+CRM="" POSTIZ="" OPENREPLY="" SO="" MODO=tudo FALHAS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --crm|--postiz|--openreply|--so) [ $# -ge 2 ] || morrer "falta o valor de $1"
+      case "$1" in --crm) CRM=$2 ;; --postiz) POSTIZ=$2 ;; --openreply) OPENREPLY=$2 ;; --so) SO=$2 ;; esac; shift 2 ;;
+    --conectar) MODO=conectar; shift ;;
+    --status) MODO=status; shift ;;
+    *) morrer "opção desconhecida: $1 (use --crm, --postiz, --openreply, --so, --conectar ou --status)" ;;
+  esac
+done
+[ "$(id -u)" != 0 ] || morrer "Rode com o seu usuário normal, sem sudo. Para instalar o servidor, use o comando da VPS (britto)."
+
+nome() { case "$1" in claude) echo "Claude Code" ;; codex) echo "Codex" ;; cursor) echo "Cursor (terminal)" ;; opencode) echo "OpenCode" ;; hermes) echo "Hermes" ;; openbot) echo "OpenBot" ;; esac; }
+entrar() { case "$1" in claude) echo "claude" ;; codex) echo "codex login" ;; cursor) echo "cursor-agent login" ;; opencode) echo "opencode auth login" ;; hermes) echo "hermes setup" ;; openbot) echo "abra o OpenBot no menu de aplicativos" ;; esac; }
+tem() {
+  case "$1" in
+    cursor) command -v cursor-agent >/dev/null ;;
+    openbot) compgen -G "$HOME/Applications/OpenBot*.AppImage" >/dev/null || compgen -G "$HOME/.local/bin/OpenBot*.AppImage" >/dev/null || compgen -G "/opt/OpenBot/OpenBot*.AppImage" >/dev/null ;;
+    *) command -v "$1" >/dev/null ;;
+  esac
+}
+
+oficial() { # oficial URL shell [args...]: baixa inteiro antes de rodar (download cortado não executa pela metade)
+  local f rc url=$1 sh=$2; shift 2; f=$(mktemp) || return 1
+  curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$f" "$url" && "$sh" "$f" "$@" </dev/null; rc=$?
+  rm -f "$f"; return $rc
+}
+
+instalar_openbot() {
+  local tmp json arq url soma dest="$HOME/Applications" m
+  case "$(uname -m)" in x86_64) arq=x86_64 ;; aarch64) arq=arm64 ;; *) erro "arquitetura sem versão do OpenBot"; return 1 ;; esac
+  tmp=$(mktemp -d) || return 1; json="$tmp/r.json"
+  curl -fsSL --max-time 60 -o "$json" https://api.github.com/repos/nightly-labs/openbot/releases/latest || { rm -rf "$tmp"; return 1; }
+  m=$(python3 -I - "$json" "$arq" <<'PY'
+import json, re, sys
+for a in json.load(open(sys.argv[1]))["assets"]:
+    d = a.get("digest") or ""
+    if re.fullmatch(r"OpenBot-[0-9.]+-" + sys.argv[2] + r"\.AppImage", a["name"]) and re.fullmatch(r"sha256:[0-9a-f]{64}", d):
+        print(a["name"], a["browser_download_url"], d[7:]); break
+else:
+    sys.exit(1)
+PY
+) || { rm -rf "$tmp"; erro "não achei o arquivo do OpenBot para Linux"; return 1; }
+  read -r arq url soma <<<"$m"
+  info "baixando $arq (cerca de 270 MB)"
+  curl -fL --proto '=https' --proto-redir '=https' --progress-bar -o "$tmp/$arq" "$url" && echo "$soma  $tmp/$arq" | sha256sum -c --quiet - || { rm -rf "$tmp"; erro "download do OpenBot não conferiu"; return 1; }
+  mkdir -p "$dest" && chmod +x "$tmp/$arq" && mv "$tmp/$arq" "$dest/$arq" || { rm -rf "$tmp"; return 1; }
+  rm -rf "$tmp"
+  mkdir -p "$HOME/.local/share/applications"
+  [ -e "$HOME/.local/share/applications/openbot.desktop" ] || printf '[Desktop Entry]\nType=Application\nName=OpenBot\nExec="%s"\nTerminal=false\nCategories=Development;\n' "$dest/$arq" > "$HOME/.local/share/applications/openbot.desktop"
+}
+
+liberar_openbot() { # Ubuntu 23.10+ bloqueia o isolamento do app sem este perfil (o mesmo do repositório do OpenBot)
+  local f rc
+  [ -d /etc/apparmor.d ] && [ ! -e /etc/apparmor.d/openbot ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] || return 0
+  f=$(mktemp) || return 1
+  cat > "$f" <<'AA'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile openbot "/{home/*/{Applications,Desktop,Downloads,.local/bin},opt/OpenBot}/OpenBot*.AppImage" flags=(unconfined) {
+  userns,
+  include if exists <local/openbot>
+}
+AA
+  info "o Ubuntu pede a sua senha para liberar o OpenBot (perfil do AppArmor)"
+  sudo install -m 0644 "$f" /etc/apparmor.d/openbot && sudo apparmor_parser -r /etc/apparmor.d/openbot; rc=$?
+  rm -f "$f"; [ $rc = 0 ] || { sudo -n rm -f /etc/apparmor.d/openbot 2>/dev/null; erro "sem o perfil do AppArmor o OpenBot não abre; rode de novo"; }
+  return $rc
+}
+
+instalar() {
+  case "$1" in
+    claude)   oficial https://claude.ai/install.sh bash ;;
+    codex)    CODEX_NON_INTERACTIVE=1 oficial https://chatgpt.com/codex/install.sh sh ;;
+    cursor)   oficial https://cursor.com/install bash ;;
+    opencode) oficial https://opencode.ai/install bash ;;
+    hermes)   oficial https://hermes-agent.nousresearch.com/install.sh bash --non-interactive --skip-browser --skip-computer-use --no-gateway-service ;;
+    openbot)  instalar_openbot ;;
+  esac
+}
+
+passo_programas() {
+  local p falta=() x
+  for x in curl git python3 unzip xz; do command -v "$x" >/dev/null || falta+=("${x/#xz/xz-utils}"); done
+  dpkg -s fuse3 >/dev/null 2>&1 || falta+=(fuse3)
+  if [ ${#falta[@]} -gt 0 ]; then
+    info "instalando o básico do Ubuntu: ${falta[*]} (pede a sua senha)"
+    sudo apt-get update -qq </dev/null && sudo apt-get install -y -qq ca-certificates "${falta[@]}" </dev/null >/dev/null || morrer "não consegui instalar: ${falta[*]}"
+  fi
+  for p in $PROGS; do
+    if [ -n "$SO" ]; then [[ " $SO " == *" $p "* ]] || continue; fi
+    if tem "$p"; then ok "$(nome "$p") já instalado"; continue; fi
+    [ -n "$SO" ] || sim "Instalar $(nome "$p")?" || continue
+    info "instalando $(nome "$p")…"
+    if instalar "$p" && hash -r && tem "$p"; then ok "$(nome "$p") instalado"; else erro "$(nome "$p") não instalou"; FALHAS+=("$(nome "$p")"); fi
+  done
+  if tem openbot; then liberar_openbot || FALHAS+=("perfil do OpenBot"); fi
+}
+
+limpar_host() { # aceita https://host/qualquer e devolve só o host; erro se não for um domínio
+  local h=${1#https://}; h=${h%%/*}; h=${h,,}
+  [[ "$h" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] && printf '%s' "$h"
+}
+
+chave() { # chave VARIÁVEL "onde pegar": pergunta sem mostrar e grava no arquivo 600
+  local x tmp=""; tem_chave "$1" && x="já configurada, Enter mantém" || x="Enter pula"
+  echo -en "  ${a}$2${z} ${c}[$x]${z}: "; IFS= read -rs x; echo; x=${x//[[:space:]]/}
+  [ -n "$x" ] || return 0
+  [[ "$x" =~ ^[A-Za-z0-9._~+/=-]{8,}$ ]] || { erro "isso não parece uma chave; nada foi gravado"; FALHAS+=("$1"); return 1; }
+  mkdir -p "$(dirname "$CHAVES")"; tmp=$(umask 077; mktemp "$(dirname "$CHAVES")/.britto.XXXXXX") \
+    && { grep -v "^$1=" "$CHAVES" 2>/dev/null; printf '%s=%s\n' "$1" "$x"; } > "$tmp" && mv "$tmp" "$CHAVES" && grep -qxF "$1=$x" "$CHAVES" \
+    || { rm -f "${tmp:-}"; erro "não consegui gravar a chave em $CHAVES"; FALHAS+=("$1"); return 1; }
+}
+tem_chave() { grep -q "^$1=." "$CHAVES" 2>/dev/null; }
+
+# A chave leva o endereço no nome: trocar de VPS nunca manda a chave nova para o servidor antigo.
+var_de() { local h; h=$(printf '%s' "$2" | sha256sum | cut -c1-8); printf 'BRITTO_%s_KEY_%s' "$1" "${h^^}"; }
+
+gravar_json() { # gravar_json arquivo seção nome json: acrescenta se não existir (guarda cópia). Sai 3 se já existia.
+  python3 -I - "$@" <<'PY'
+import json, os, shutil, sys, tempfile, time
+p, sec, nome, novo = sys.argv[1:]
+p = os.path.realpath(p)
+d = {}
+if os.path.exists(p) and os.path.getsize(p):
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+    except ValueError:
+        sys.exit(4)
+if not isinstance(d, dict) or not isinstance(d.setdefault(sec, {}), dict):
+    sys.exit(4)
+if nome in d[sec]:
+    sys.exit(3)
+d[sec][nome] = json.loads(novo)
+os.makedirs(os.path.dirname(p), exist_ok=True)
+modo = 0o600
+if os.path.exists(p):
+    modo = os.stat(p).st_mode & 0o777
+    shutil.copy2(p, p + time.strftime(".antes-britto-%Y%m%d-%H%M%S"))
+fd, t = tempfile.mkstemp(dir=os.path.dirname(p))
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(d, f, ensure_ascii=False, indent=2); f.write("\n")
+os.chmod(t, modo); os.replace(t, p)
+PY
+}
+
+gravar_codex() { # acrescenta [mcp_servers.nome] no fim do config.toml. Sai 3 se já existia, 4 se o formato não permite.
+  python3 -I - "${CODEX_HOME:-$HOME/.codex}/config.toml" "$@" <<'PY'
+import os, re, shutil, sys, tempfile, time
+p, nome, url, var = sys.argv[1:]
+p = os.path.realpath(p)
+t = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+try:
+    import tomllib
+except ImportError:   # Ubuntu 22.04 (Python 3.10): na dúvida, não mexe
+    tomllib = None
+    if re.search(r"^\s*\[\s*mcp_servers\s*\.\s*\"?" + re.escape(nome) + r"\"?\s*[\].]", t, re.M):
+        sys.exit(3)
+    if re.search(r"^\s*(\[\s*)?['\"]mcp_servers|^\s*mcp_servers|^\s*\[\s*mcp_servers\s*(\]|\.\s*')", t, re.M):
+        sys.exit(4)
+novo = (t.rstrip("\n") + "\n\n" if t.strip() else "") + f'[mcp_servers.{nome}]\nurl = "{url}"\n' + (f'bearer_token_env_var = "{var}"\n' if var else "")
+if tomllib:
+    try:
+        if nome in (tomllib.loads(t).get("mcp_servers") or {}):
+            sys.exit(3)
+        tomllib.loads(novo)
+    except (tomllib.TOMLDecodeError, TypeError, AttributeError):
+        sys.exit(4)
+os.makedirs(os.path.dirname(p), exist_ok=True)
+modo = 0o600
+if os.path.exists(p):
+    modo = os.stat(p).st_mode & 0o777
+    if t.strip():
+        shutil.copy2(p, p + time.strftime(".antes-britto-%Y%m%d-%H%M%S"))
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p))
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write(novo)
+os.chmod(tmp, modo); os.replace(tmp, p)
+PY
+}
+
+gravar_claude() {
+  local cfg="$HOME/.claude.json"; [ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfg="$CLAUDE_CONFIG_DIR/.claude.json"
+  python3 -I -c 'import json,sys;sys.exit(0 if sys.argv[2] in (json.load(open(sys.argv[1])).get("mcpServers") or {}) else 1)' "$cfg" "$1" 2>/dev/null && return 3
+  claude mcp add-json --scope user "$1" "$2" >/dev/null 2>&1 </dev/null
+}
+
+gravar_hermes() { # nome url variável
+  local cfg="${HERMES_HOME:-$HOME/.hermes}/config.yaml"
+  python3 -I - "$cfg" "$1" <<'PY' && return 3
+import re, sys
+try: t = open(sys.argv[1], encoding="utf-8").read()
+except OSError: sys.exit(1)
+m = re.search(r"^mcp_servers:[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*#[^\n]*\n|\s*\n)*)", t + "\n", re.M)
+sys.exit(0 if m and re.search(r"^[ \t]+[\"']?" + re.escape(sys.argv[2]) + r"[\"']?:", m.group(1), re.M) else 1)
+PY
+  local bk="" k=auth val=oauth
+  [ -f "$cfg" ] && { bk="$cfg.antes-britto-$(date +%Y%m%d-%H%M%S)"; cp -p "$cfg" "$bk" || return 1; }
+  [ -z "$3" ] || { k=headers.Authorization; val="Bearer \${$3}"; }
+  hermes config set "mcp_servers.$1.url" "$2" >/dev/null 2>&1 </dev/null && hermes config set "mcp_servers.$1.$k" "$val" >/dev/null 2>&1 </dev/null && return 0
+  if [ -n "$bk" ]; then cp -p "$bk" "$cfg"; else rm -f "$cfg"; fi   # metade gravada seria tratada como pronta na próxima vez
+  return 1
+}
+
+ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A chave fica só no arquivo 600.
+  local n=$1 u=$2 k=${3:-} p rc oc h=""
+  for p in claude codex cursor opencode hermes; do
+    tem "$p" || continue
+    case "$p" in
+      claude)   [ -n "$k" ] && h=",\"headers\":{\"Authorization\":\"Bearer \${$k}\"}"; gravar_claude "$n" "{\"type\":\"http\",\"url\":\"$u\"$h}" ;;
+      codex)    gravar_codex "$n" "$u" "$k" ;;
+      cursor)   [ -n "$k" ] && h=",\"headers\":{\"Authorization\":\"Bearer \${env:$k}\"}"; gravar_json "$HOME/.cursor/mcp.json" mcpServers "$n" "{\"url\":\"$u\"$h}" ;;
+      opencode) [ -n "$k" ] && h=",\"oauth\":false,\"headers\":{\"Authorization\":\"Bearer {env:$k}\"}"
+                oc="$HOME/.config/opencode/opencode.json"; [ ! -e "$oc" ] && [ -e "${oc}c" ] && oc="${oc}c"
+                gravar_json "$oc" mcp "$n" "{\"type\":\"remote\",\"url\":\"$u\",\"enabled\":true$h}" ;;
+      hermes)   gravar_hermes "$n" "$u" "$k" ;;
+    esac
+    rc=$?; h=""
+    case $rc in
+      0) ok "$n ligado no $(nome "$p")" ;;
+      3) info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
+      4) aviso "não mexi na configuração do $(nome "$p") (formato próprio). Acrescente à mão: $n → $u"; FALHAS+=("$n no $(nome "$p")") ;;
+      *) erro "não consegui ligar $n no $(nome "$p")"; FALHAS+=("$n no $(nome "$p")") ;;
+    esac
+  done
+}
+
+passo_conexoes() {
+  local x k linha
+  echo; info "Conexões com a sua VPS (os endereços saem de: britto-wizard conexoes)"
+  if [ -z "$CRM$POSTIZ$OPENREPLY" ]; then
+    echo -en "  ${a}Endereço do conector do CRM (ex.: mcp.seudominio.com.br; Enter pula)${z}: "; read -r CRM
+    echo -en "  ${a}Endereço do Postiz (Enter pula)${z}: "; read -r POSTIZ
+    echo -en "  ${a}Endereço do OpenReply (Enter pula)${z}: "; read -r OPENREPLY
+  fi
+  for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
+  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhum endereço válido informado; ligue depois com --conectar"; return 0; }
+  if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
+  if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
+  if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
+  if [ -f "$CHAVES" ]; then
+    chmod 600 "$CHAVES"
+    # shellcheck disable=SC2016
+    linha='[ -r "$HOME/.config/environment.d/90-britto.conf" ] && { set -a; . "$HOME/.config/environment.d/90-britto.conf"; set +a; }  # Britto Wizard'
+    for x in "$HOME/.bashrc" "$HOME/.zshrc"; do
+      [ "$x" = "$HOME/.zshrc" ] && [ ! -f "$x" ] && continue
+      grep -qF '# Britto Wizard' "$x" 2>/dev/null || printf '\n%s\n' "$linha" >> "$x"
+    done
+    ok "chaves guardadas só em $CHAVES (600)"
+  fi
+  if tem openbot; then
+    echo; info "OpenBot: abra, converse com um agente e cole este pedido (a chave você digita em Marketplace › Apps, nunca no chat):"
+    echo "    Adicione estes servidores MCP:${CRM:+ crm em https://$CRM/mcp (login);}${POSTIZ:+ postiz em https://$POSTIZ/api/mcp (chave);}${OPENREPLY:+ openreply em https://$OPENREPLY/api/mcp (chave);}"
+  fi
+}
+
+situacao() {
+  local p
+  for p in $PROGS; do if tem "$p"; then ok "$(nome "$p")"; else echo -e "  ${c}– $(nome "$p")${z}"; fi; done
+  for p in $(grep -oE '^BRITTO_[A-Z0-9_]+' "$CHAVES" 2>/dev/null); do ok "$p configurada"; done
+}
+
+echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
+[ "$MODO" = status ] && { situacao; exit 0; }
+[ "$MODO" = conectar ] || passo_programas
+passo_conexoes
+echo; info "Agora entre na sua conta em cada programa (abra um terminal novo antes; nos programas com janela, saia e entre no Ubuntu):"
+for p in $PROGS; do tem "$p" && echo "    $(nome "$p"): $(entrar "$p")"; done
+if [ -n "$CRM" ]; then
+  info "E libere o CRM com a senha do conector (na VPS: britto-wizard resumo):"
+  tem claude && echo "    Claude Code: digite /mcp e escolha crm"
+  tem codex && echo "    Codex: codex mcp login crm"
+  tem cursor && echo "    Cursor: cursor-agent mcp login crm"
+  tem opencode && echo "    OpenCode: opencode mcp auth crm"
+  tem hermes && echo "    Hermes: hermes mcp login crm"
+fi
+echo
+[ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
+ok "Pronto"

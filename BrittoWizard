@@ -16,6 +16,10 @@
 #       britto-wizard addon <pacote.zip|URL>   instala um add-on (funil, agentes...) recebido na área de acesso
 #       britto-wizard addon jornadas     liga a execução das Jornadas (Kafka + Temporal + worker; 8 GB+ de RAM)
 #       britto-wizard addon docuseal     instala a assinatura eletrônica
+#       britto-wizard addon openreply    OpenReply/ManyLink: comentário do Instagram vira Direct
+#       britto-wizard addon postiz       Postiz: agenda e publica nas redes (~1,7 GB de RAM)
+#       britto-wizard credenciais [rede] liga e-mail, Instagram, Facebook, YouTube, TikTok... sem editar arquivo
+#       britto-wizard conexoes           endereços e comando para ligar o seu computador
 #       britto-wizard resumo             mostra o resumo da instalação
 #
 # Variáveis úteis: BRITTO_DRY_RUN=1 (só valida e renderiza, não instala nada)
@@ -72,11 +76,11 @@ executar() { # executar "descrição" comando...
 
 env_get() { [ -f "$ENVF" ] && grep -m1 "^$1=" "$ENVF" | cut -d= -f2- || true; }
 env_set() { # env_set CHAVE valor  (devolve erro se não conseguir gravar)
-  local k=$1 v=$2 tmp rc=0; tmp=$(mktemp) || return 1
+  local k=$1 v=$2 tmp rc=0; tmp=$(mktemp "$ENVF.XXXXXX") || return 1   # ao lado do .env (600): a troca é atômica
   if grep -q "^$k=" "$ENVF" 2>/dev/null; then
-    awk -v k="$k" -v v="$v" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' "$ENVF" > "$tmp" || rc=1
-  else { cat "$ENVF" 2>/dev/null; echo "$k=$v"; } > "$tmp" || rc=1; fi
-  [ "$rc" = 0 ] && { cat "$tmp" > "$ENVF" || rc=1; }
+    K="$k" V="$v" awk 'BEGIN{FS="="} $1==ENVIRON["K"]{print ENVIRON["K"]"="ENVIRON["V"]; next} {print}' "$ENVF" > "$tmp" || rc=1
+  else { cat "$ENVF" 2>/dev/null; printf '%s\n' "$k=$v"; } > "$tmp" || rc=1; fi
+  [ "$rc" = 0 ] && { mv -f "$tmp" "$ENVF" || rc=1; }
   rm -f "$tmp"; chmod 600 "$ENVF" 2>/dev/null
   [ "$rc" = 0 ] || erro "não consegui gravar $k no $ENVF"
   return "$rc"
@@ -279,7 +283,7 @@ instalar_crm() {
   perguntar v "Servidor SMTP" "$(env_get SMTP_ADDRESS)"; env_set SMTP_ADDRESS "$v"
   perguntar v "Usuário SMTP (e-mail)" "$(env_get SMTP_USERNAME)"; env_set SMTP_USERNAME "$v"; env_set MAILER_SENDER_EMAIL "$v"
   [ -n "$v" ] && env_set SMTP_DOMAIN "${v#*@}"
-  if [ -n "$v" ]; then echo -en "  ${amarelo}Senha SMTP (não aparece)${reset}: "; read -rs v; echo; [ -n "$v" ] && env_set SMTP_PASSWORD "$v"; fi
+  if [ -n "$v" ]; then echo -en "  ${amarelo}Senha SMTP (não aparece)${reset}: "; IFS= read -rs v; echo; [ -n "$v" ] && env_set SMTP_PASSWORD "$v"; fi
   gerar_segredos; ok "segredos gerados em $ENVF (600)"
 
   for k in HOST_CRM HOST_API_CRM HOST_WHATSAPP; do checar_dns "$(env_get "$k")"; done
@@ -602,14 +606,19 @@ passo_docuseal() {
   echo "DocuSeal: https://$host  (crie o admin no 1º acesso; webhook submission.completed → conector MCP /webhooks/docuseal)" >> "$RESUMO"
 }
 
+# shellcheck source=lib/social.sh
+. "$WIZ_DIR/lib/social.sh"
+
 ## ---------------------------------------------------------------------- add-ons
 # Núcleo grátis: CRM + WhatsApp + conector MCP. O resto entra como add-on:
-#   - embutidos neste repositório: jornadas, docuseal;
+#   - embutidos neste repositório: openreply (ManyLink), postiz, jornadas, docuseal;
 #   - pacotes recebidos na área de acesso (.zip com addon.json): funil pronto, agentes, etc.
 # Um pacote é idempotente: instalar de novo não duplica nem apaga nada.
 addon_lista() {
   cabecalho "Add-ons"
   echo -e "   ${verde}jornadas${reset}   Jornadas e Campanhas executando (Kafka + Temporal; 8 GB+ de RAM)   britto-wizard addon jornadas"
+  echo -e "   ${verde}openreply${reset}  OpenReply/ManyLink: comentário do Instagram vira Direct           britto-wizard addon openreply"
+  echo -e "   ${verde}postiz${reset}     Agenda e publica nas redes (~1,7 GB de RAM)                    britto-wizard addon postiz"
   echo -e "   ${verde}docuseal${reset}   Assinatura eletrônica                                          britto-wizard addon docuseal"
   echo -e "   ${verde}funil${reset}      Funil pronto: 9 fases, etiquetas dos 3 chips, campos, opt-out    britto-wizard addon funil"
   echo -e "   ${verde}<pacote>${reset}   Pacote da área de acesso (agentes, skills...)                  britto-wizard addon /caminho/pacote.zip"
@@ -714,6 +723,8 @@ addon() {
   case "${1:-}" in
     ""|lista) addon_lista ;;
     jornadas) passo_jornadas ;;
+    openreply|manylink) IP=$(ip_publico); passo_openreply ;;
+    postiz)   IP=$(ip_publico); passo_postiz ;;
     docuseal) IP=$(ip_publico); passo_docuseal ;;
     *)        IP=$(ip_publico); addon_pacote "$1" ;;
   esac
@@ -722,6 +733,7 @@ addon() {
 atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar nada nem apagar dados
   local D="$WIZ_DIR/crm/${CRM_ID:-$(env_get BRITTO_CRM)}" k v falhas=()
   [ -d "$D" ] && stack_existe evocrm || morrer "nenhum CRM instalado por este wizard nesta VPS"
+  travar || exit 1
   cabecalho "Atualizar para as versões do wizard"
   cp -p "$ENVF" "$ENVF.antes-atualizar-$(date +%Y%m%d-%H%M%S)" || morrer "não consegui guardar uma cópia do $ENVF; nada foi alterado"
   mesclar_env "$D/env.example"
@@ -731,6 +743,12 @@ atualizar() { # aplica as imagens fixadas nesta versão do wizard, sem perguntar
   deploy_portainer evolution_go "$D/stacks/evolution-go.yaml" || falhas+=(evolution_go)
   if stack_existe evocrm_mcp; then deploy_portainer evocrm_mcp "$D/stacks/evocrm-mcp.yaml" || falhas+=(evocrm_mcp); fi
   if stack_existe evoflow_jornadas; then deploy_portainer evoflow_jornadas "$D/stacks/evoflow-jornadas.yaml" || falhas+=(evoflow_jornadas); fi
+  if stack_existe $ST_OPENREPLY || stack_existe $ST_POSTIZ; then
+    mesclar_env "$S/credenciais.env"
+    while IFS= read -r l; do [[ "$l" =~ ^IMG_[A-Z0-9_]+= ]] || continue; env_set "${l%%=*}" "${l#*=}" || morrer "não consegui gravar ${l%%=*}"; done < "$S/images.env"
+    if stack_existe $ST_OPENREPLY; then { social_integro openreply.env && deploy_portainer $ST_OPENREPLY "$S/stacks/openreply.yaml"; } || falhas+=(openreply); fi
+    if stack_existe $ST_POSTIZ; then { social_integro postiz.env && deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; } || falhas+=(postiz); fi
+  fi
   [ ${#falhas[@]} = 0 ] || morrer "atualização parcial: falhou ${falhas[*]}. As outras stacks já estão na versão nova; rode britto-wizard atualizar de novo."
   ok "atualização enviada; acompanhe com: britto-wizard status"
 }
@@ -740,7 +758,7 @@ status() {
   docker stack ls 2>/dev/null; echo
   docker service ls --format '{{.Replicas}}\t{{.Name}}' 2>/dev/null | sort -k2; echo
   local h
-  for h in HOST_PORTAINER HOST_CRM HOST_API_CRM HOST_WHATSAPP HOST_MCP HOST_DOCUSEAL; do
+  for h in HOST_PORTAINER HOST_CRM HOST_API_CRM HOST_WHATSAPP HOST_MCP HOST_DOCUSEAL HOST_OPENREPLY HOST_POSTIZ; do
     v=$(env_get "$h"); [ -n "$v" ] && [[ "$v" != *exemplo* ]] && echo -e "  $h  https://$v  $(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 "https://$v/")"
   done
 }
@@ -751,6 +769,7 @@ final() {
   linha
   info "Materiais passo a passo: $WIZ_DIR/docs (WhatsApp, Instagram, Facebook, Gmail, agentes, inatividade,"
   info "jornadas com gatilho de pipeline, MCP no Claude Code e Codex, tokens do Meta e do Google)."
+  info "Ligar as redes: britto-wizard credenciais  ·  Ligar o seu computador: britto-wizard conexoes"
   info "Guarde o $ENVF e o $RESUMO no cofre de senhas. Nunca cole em chat."
   linha
 }
@@ -764,6 +783,8 @@ case "${1:-}" in
   fechar)   fechar_cadastro ;;
   mcp)      IP=$(ip_publico); passo_mcp "${2:-}" ;;
   addon)    addon "${2:-}" ;;
+  credenciais) credenciais "${2:-}" ;;
+  conexoes) conexoes ;;
   atualizar) atualizar ;;
   docuseal) IP=$(ip_publico); passo_docuseal ;;    # atalho antigo de "addon docuseal"
   jornadas) passo_jornadas ;;                       # atalho antigo de "addon jornadas"
@@ -780,7 +801,11 @@ case "${1:-}" in
     if stack_existe evoflow_jornadas && [ "$(env_get MCP_JORNADAS_ENABLED)" = true ]; then ok "Jornadas já ligadas"
     elif stack_existe evoflow_jornadas; then aviso "a ligação das Jornadas não terminou da última vez: retomando"; passo_jornadas || falhou+=(Jornadas)
     elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
+    if stack_existe $ST_OPENREPLY; then ok "OpenReply já instalado"; elif confirmar_nao "Instalar o OpenReply/ManyLink (comentário do Instagram vira Direct)?"; then passo_openreply || falhou+=(openreply); fi
+    if stack_existe $ST_POSTIZ && [ "$(env_get POSTIZ_PUBLICO)" = true ]; then ok "Postiz já instalado"
+    elif stack_existe $ST_POSTIZ; then aviso "a instalação do Postiz não terminou da última vez: retomando"; passo_postiz || falhou+=(postiz)
+    elif confirmar_nao "Instalar o Postiz (agenda de posts; ~1,7 GB de RAM)?"; then passo_postiz || falhou+=(postiz); fi
     final
     [ ${#falhou[@]} = 0 ] || morrer "o núcleo está pronto, mas falhou: ${falhou[*]}. Rode britto-wizard addon <nome> para tentar de novo." ;;
-  *) sed -n '9,20p' "$0" ;;
+  *) sed -n '9,24p' "$0" ;;
 esac

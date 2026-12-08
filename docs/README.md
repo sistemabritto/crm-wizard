@@ -14,3 +14,5 @@ Guias passo a passo para depois da instalação. Em todos, `crm.seudominio` e `a
 | 07 | [MCP no Claude e no Codex](07-mcp-claude-codex.md) | operar o CRM conversando com a IA |
 | 08 | [Tráfego: pixel, CAPI, Google Ads](08-trafego.md) | último degrau: tokens, conversões e painel /trafego |
 | 09 | [Site com rastreamento](09-site-trackeado.md) | skill que cria o site no GitHub já rastreado |
+| 10 | [Redes sociais](10-redes-sociais.md) | OpenReply (ManyLink), Postiz e as credenciais de cada rede |
+| 11 | [Seu computador](11-seu-computador.md) | Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot ligados ao servidor |
