@@ -14,6 +14,8 @@
 | `whatsapp` | Evolution Go (evogo-jud) |
 | `mcp` | conector MCP |
 | `assinatura` | DocuSeal (opcional) |
+| `direct` | OpenReply / ManyLink (opcional) |
+| `post` | Postiz (opcional; pede ~1,5 GB de RAM livre) |
 
 Na Cloudflare, deixe a nuvem **cinza** (sem proxy) até o certificado sair. Depois pode ligar o proxy.
 

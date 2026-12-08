@@ -23,10 +23,16 @@ O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dep
 |---|---|---|
 | `funil` | Pipelines das 9 fases da conversa (Comercial 1 a 6, Pós-venda 7 a 9), etiquetas dos 3 chips e de origem, campos, macros e opt-out (WhatsApp e agenda do funil de tráfego só no CRM com o módulo de rastreamento). No workshop a IA monta isso pelo prompt; o add-on é para quem quer pronto. | `britto-wizard addon funil` |
 | `jornadas` | Jornadas e Campanhas executando (Kafka + Temporal) | `britto-wizard addon jornadas` |
+| `openreply` (ou `manylink`) | Comentário do Instagram vira Direct automático | `britto-wizard addon openreply` |
+| `postiz` | Agenda e publica nas redes sociais (~1,5 GB de RAM) | `britto-wizard addon postiz` |
 | `docuseal` | Assinatura eletrônica | `britto-wizard addon docuseal` |
 | pacote `.zip` | Add-on recebido na área de acesso (ex.: agentes SDR e pós-venda) | `britto-wizard addon /caminho/pacote.zip` |
 
-Depois: `britto-wizard status | atualizar | mcp | fechar | addon | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`. **Pode rodar de novo** quantas vezes quiser: o que já existe é pulado e a senha do MCP é mantida (troca: `britto-wizard mcp --nova-senha`).
+**Ligar as credenciais:** `britto-wizard credenciais` mostra o que falta (e-mail, Instagram, Facebook, YouTube, TikTok...), dá os endereços para colar em cada rede e aplica as chaves ([guia 10](docs/10-redes-sociais.md)).
+
+**Seu computador:** `britto-wizard conexoes` imprime o comando que instala Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot no Ubuntu, já ligados ao CRM, Postiz e OpenReply ([guia 11](docs/11-seu-computador.md)).
+
+Depois: `britto-wizard status | atualizar | mcp | fechar | addon | credenciais | conexoes | resumo`. Para validar sem instalar: `BRITTO_DRY_RUN=1 britto-wizard`. **Pode rodar de novo** quantas vezes quiser: o que já existe é pulado e a senha do MCP é mantida (troca: `britto-wizard mcp --nova-senha`).
 
 **Atualizar versões.** Rodar o wizard de novo não troca as imagens de uma instalação existente (inclusive instalações jurídicas antigas, que seguem no MCP 0.8 e no template jurídico). Para levar tudo às versões fixadas nesta versão do wizard, use `britto-wizard atualizar`: ele guarda uma cópia do `.env` ao lado, aplica as imagens e avisa se alguma stack falhar.
 
@@ -73,9 +79,11 @@ A skill [`skills/site-trackeado`](skills/site-trackeado/SKILL.md) cria o site no
 ## Estrutura
 ```
 britto                     comando de entrada (curl)
+britto-local               comando de entrada do computador (Ubuntu)
 BrittoWizard               o wizard (TUI)
 lib/                       logo ASCII e helper do Portainer
 infra/                     Traefik + Portainer
+social/                    OpenReply e Postiz: stacks, imagens e credenciais
 crm/evo-jud-crm/           stacks, imagens, env.example, templates/, processor-patch/
 docs/                      materiais
 skills/site-trackeado/     skill do Claude Code para o site
