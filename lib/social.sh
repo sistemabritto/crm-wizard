@@ -111,8 +111,8 @@ passo_postiz() {
   cabecalho "Add-on · Postiz (agenda e publica nas redes)"
   social_base postiz.env postiz || return 1
   livre=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-  if [ "${livre:-0}" -lt 2000 ] && ! stack_existe $ST_POSTIZ; then
-    aviso "o Postiz usa cerca de 1,5 GB de memória e esta VPS tem ${livre} MB livres"; confirmar_nao "Instalar mesmo assim?" || return 1
+  if [ "${livre:-0}" -lt 2300 ] && ! stack_existe $ST_POSTIZ; then
+    aviso "o Postiz usa cerca de 1,7 GB de memória e esta VPS tem ${livre} MB livres"; confirmar_nao "Instalar mesmo assim?" || return 1
   fi
   perguntar_host HOST_POSTIZ "Endereço do Postiz" post || return 1
   if [ "$DRY" = 1 ]; then deploy_portainer $ST_POSTIZ "$S/stacks/postiz.yaml"; return; fi

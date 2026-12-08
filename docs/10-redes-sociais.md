@@ -3,7 +3,7 @@
 | Add-on | Para quê | Memória | Comando |
 |---|---|---|---|
 | OpenReply (ManyLink) | comentou a palavra-chave no Instagram, recebe o Direct | ~0,3 GB | `britto-wizard addon openreply` |
-| Postiz | agenda e publica em Instagram, Facebook, Threads, YouTube, TikTok, LinkedIn e X | ~1,5 GB | `britto-wizard addon postiz` |
+| Postiz | agenda e publica em Instagram, Facebook, Threads, YouTube, TikTok, LinkedIn e X | ~1,7 GB | `britto-wizard addon postiz` |
 
 **Antes:** crie os registros A `direct` e `post` apontando para a VPS (guia 01).
 

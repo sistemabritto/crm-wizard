@@ -17,7 +17,7 @@
 #       britto-wizard addon jornadas     liga a execução das Jornadas (Kafka + Temporal + worker; 8 GB+ de RAM)
 #       britto-wizard addon docuseal     instala a assinatura eletrônica
 #       britto-wizard addon openreply    OpenReply/ManyLink: comentário do Instagram vira Direct
-#       britto-wizard addon postiz       Postiz: agenda e publica nas redes (~1,5 GB de RAM)
+#       britto-wizard addon postiz       Postiz: agenda e publica nas redes (~1,7 GB de RAM)
 #       britto-wizard credenciais [rede] liga e-mail, Instagram, Facebook, YouTube, TikTok... sem editar arquivo
 #       britto-wizard conexoes           endereços e comando para ligar o seu computador
 #       britto-wizard resumo             mostra o resumo da instalação
@@ -618,7 +618,7 @@ addon_lista() {
   cabecalho "Add-ons"
   echo -e "   ${verde}jornadas${reset}   Jornadas e Campanhas executando (Kafka + Temporal; 8 GB+ de RAM)   britto-wizard addon jornadas"
   echo -e "   ${verde}openreply${reset}  OpenReply/ManyLink: comentário do Instagram vira Direct           britto-wizard addon openreply"
-  echo -e "   ${verde}postiz${reset}     Agenda e publica nas redes (~1,5 GB de RAM)                    britto-wizard addon postiz"
+  echo -e "   ${verde}postiz${reset}     Agenda e publica nas redes (~1,7 GB de RAM)                    britto-wizard addon postiz"
   echo -e "   ${verde}docuseal${reset}   Assinatura eletrônica                                          britto-wizard addon docuseal"
   echo -e "   ${verde}funil${reset}      Funil pronto: 9 fases, etiquetas dos 3 chips, campos, opt-out    britto-wizard addon funil"
   echo -e "   ${verde}<pacote>${reset}   Pacote da área de acesso (agentes, skills...)                  britto-wizard addon /caminho/pacote.zip"
@@ -801,7 +801,7 @@ case "${1:-}" in
     elif stack_existe evoflow_jornadas; then aviso "a ligação das Jornadas não terminou da última vez: retomando"; passo_jornadas || falhou+=(Jornadas)
     elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
     if stack_existe $ST_OPENREPLY; then ok "OpenReply já instalado"; elif confirmar_nao "Instalar o OpenReply/ManyLink (comentário do Instagram vira Direct)?"; then passo_openreply || falhou+=(openreply); fi
-    if stack_existe $ST_POSTIZ; then ok "Postiz já instalado"; elif confirmar_nao "Instalar o Postiz (agenda de posts; ~1,5 GB de RAM)?"; then passo_postiz || falhou+=(postiz); fi
+    if stack_existe $ST_POSTIZ; then ok "Postiz já instalado"; elif confirmar_nao "Instalar o Postiz (agenda de posts; ~1,7 GB de RAM)?"; then passo_postiz || falhou+=(postiz); fi
     final
     [ ${#falhou[@]} = 0 ] || morrer "o núcleo está pronto, mas falhou: ${falhou[*]}. Rode britto-wizard addon <nome> para tentar de novo." ;;
   *) sed -n '9,24p' "$0" ;;
