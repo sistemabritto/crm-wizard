@@ -99,7 +99,8 @@ jobs:
           soma() { sha256sum ~/.codex/config.toml ~/.cursor/mcp.json ~/.config/opencode/opencode.json ~/.config/environment.d/90-britto.conf ~/.bashrc; }
           soma > /tmp/antes
           printf '\n\n' | ./britto-local --so "claude codex cursor opencode hermes openbot" --crm mcp.teste.local --postiz post.teste.local --openreply direct.teste.local | tee /tmp/2.out
-          soma | diff /tmp/antes - && [ "$(grep -c 'já existia' /tmp/2.out)" = 15 ]
+          soma | diff /tmp/antes -
+          [ "$(grep -c 'já existia' /tmp/2.out)" = 15 ]
           [ "$(stat -c %a ~/.config/environment.d/90-britto.conf)" = 600 ]
           if grep -rqs chave-postiz-teste ~/.claude.json ~/.codex ~/.cursor/mcp.json ~/.config/opencode ~/.hermes/config.yaml; then echo '✘ chave copiada'; exit 1; fi
           ./britto-local --status

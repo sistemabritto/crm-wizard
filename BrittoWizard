@@ -76,11 +76,11 @@ executar() { # executar "descrição" comando...
 
 env_get() { [ -f "$ENVF" ] && grep -m1 "^$1=" "$ENVF" | cut -d= -f2- || true; }
 env_set() { # env_set CHAVE valor  (devolve erro se não conseguir gravar)
-  local k=$1 v=$2 tmp rc=0; tmp=$(mktemp) || return 1
+  local k=$1 v=$2 tmp rc=0; tmp=$(mktemp "$ENVF.XXXXXX") || return 1   # ao lado do .env (600): a troca é atômica
   if grep -q "^$k=" "$ENVF" 2>/dev/null; then
     K="$k" V="$v" awk 'BEGIN{FS="="} $1==ENVIRON["K"]{print ENVIRON["K"]"="ENVIRON["V"]; next} {print}' "$ENVF" > "$tmp" || rc=1
   else { cat "$ENVF" 2>/dev/null; printf '%s\n' "$k=$v"; } > "$tmp" || rc=1; fi
-  [ "$rc" = 0 ] && { cat "$tmp" > "$ENVF" || rc=1; }
+  [ "$rc" = 0 ] && { mv -f "$tmp" "$ENVF" || rc=1; }
   rm -f "$tmp"; chmod 600 "$ENVF" 2>/dev/null
   [ "$rc" = 0 ] || erro "não consegui gravar $k no $ENVF"
   return "$rc"
@@ -801,7 +801,9 @@ case "${1:-}" in
     elif stack_existe evoflow_jornadas; then aviso "a ligação das Jornadas não terminou da última vez: retomando"; passo_jornadas || falhou+=(Jornadas)
     elif confirmar "Ligar a execução das Jornadas (8 GB+ de RAM recomendados)?"; then passo_jornadas || falhou+=(Jornadas); fi
     if stack_existe $ST_OPENREPLY; then ok "OpenReply já instalado"; elif confirmar_nao "Instalar o OpenReply/ManyLink (comentário do Instagram vira Direct)?"; then passo_openreply || falhou+=(openreply); fi
-    if stack_existe $ST_POSTIZ; then ok "Postiz já instalado"; elif confirmar_nao "Instalar o Postiz (agenda de posts; ~1,7 GB de RAM)?"; then passo_postiz || falhou+=(postiz); fi
+    if stack_existe $ST_POSTIZ && [ "$(env_get POSTIZ_PUBLICO)" = true ]; then ok "Postiz já instalado"
+    elif stack_existe $ST_POSTIZ; then aviso "a instalação do Postiz não terminou da última vez: retomando"; passo_postiz || falhou+=(postiz)
+    elif confirmar_nao "Instalar o Postiz (agenda de posts; ~1,7 GB de RAM)?"; then passo_postiz || falhou+=(postiz); fi
     final
     [ ${#falhou[@]} = 0 ] || morrer "o núcleo está pronto, mas falhou: ${falhou[*]}. Rode britto-wizard addon <nome> para tentar de novo." ;;
   *) sed -n '9,24p' "$0" ;;
