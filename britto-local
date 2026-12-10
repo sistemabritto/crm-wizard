@@ -24,6 +24,10 @@ PROGS="claude codex cursor opencode hermes openbot"
 CHAVES="$HOME/.config/environment.d/90-britto.conf"   # única cópia das chaves: terminal e programas com janela leem daqui
 PACOTE_PAGO="https://github.com/sistemabritto/crm-wizard/releases/download/skills-pagas/skills-pagas.zip.enc"   # cifrado (AES-256, PBKDF2); só abre com a senha
 PACOTE_PAGO_SHA256="f4097475a5d2b709b73fa0c39d6dd4c9ad8b3234645d306d36b05ad38c503145"   # trocar o pacote = trocar esta linha (o CBC não confere integridade; o hash confere)
+CODEX_MINIMA=0.156.0    # o OpenBot recusa Codex mais antigo que isto
+CODEX_RESERVA=0.175.0   # testada em 10/12/2026 num processador sem BMI2; só entra se não der para consultar a lista de versões
+CODEX_OPENBOT="$HOME/.config/environment.d/91-britto-codex.conf"   # existe só quando o OpenBot precisa usar o Codex escolhido aqui
+CODEX_NOTA="$HOME/.local/state/britto/codex.txt"   # versão escolhida, versões que travaram, data e origem
 SENHA_AMB=${BRITTO_SENHA_SKILLS:-}; unset BRITTO_SENHA_SKILLS   # não passa a senha para os instaladores de terceiros
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 v="\e[92m"; a="\e[93m"; r="\e[91m"; c="\e[90m"; z="\e[0m"
@@ -105,12 +109,184 @@ AA
 instalar() {
   case "$1" in
     claude)   oficial https://claude.ai/install.sh bash ;;
-    codex)    CODEX_NON_INTERACTIVE=1 oficial https://chatgpt.com/codex/install.sh sh ;;
+    codex)    CODEX_NON_INTERACTIVE=1 CODEX_RELEASE="${2:-latest}" oficial https://chatgpt.com/codex/install.sh sh ;;
     cursor)   oficial https://cursor.com/install bash ;;
     opencode) oficial https://opencode.ai/install bash ;;
     hermes)   oficial https://hermes-agent.nousresearch.com/install.sh bash --non-interactive --skip-browser --skip-computer-use --no-gateway-service ;;
     openbot)  instalar_openbot ;;
   esac
+}
+
+# Abrir não prova que funciona: o Codex 0.176.0 responde a --version e trava (SIGILL) na 1ª conversa em processador sem BMI2.
+# Então o teste é uma conversa inteira com um servidor de mentira neste computador: sem internet, sem conta, em pasta vazia.
+testar_codex() { # testar_codex executável: 0 = conversou; 10 = travou ou nem abre neste computador; 1 = outro motivo (escreve qual)
+  python3 -I - "$1" <<'PY'
+import http.server, json, os, shutil, signal, subprocess, sys, tempfile, threading
+exe, pedidos = sys.argv[1], []
+def ev(**d): return "event: %s\ndata: %s\n\n" % (d["type"], json.dumps(d))
+USO = dict(input_tokens=1, input_tokens_details=None, output_tokens=1, output_tokens_details=None, total_tokens=2)
+RESPOSTA = (ev(type="response.created", response={"id": "r1"})
+    + ev(type="response.output_item.done", item={"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "BRITTO-OK"}]})
+    + ev(type="response.completed", response={"id": "r1", "usage": USO})).encode()
+class S(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def manda(self, codigo, corpo=b"{}", tipo="application/json"):
+        self.send_response(codigo); self.send_header("Content-Type", tipo); self.send_header("Content-Length", str(len(corpo))); self.end_headers(); self.wfile.write(corpo)
+    def do_GET(self): self.manda(404)
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0)); pedidos.append(self.path); self.manda(200, RESPOSTA, "text/event-stream")
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), S)   # porta 0: o sistema escolhe uma livre
+srv.daemon_threads = True
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+casa = tempfile.mkdtemp(prefix="britto-teste-codex-")
+amb = {"HOME": casa, "CODEX_HOME": casa, "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TERM": "dumb"}
+prov = 'model_providers.britto={name="britto",base_url="http://127.0.0.1:%d/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}' % srv.server_address[1]
+cmd = [exe, "exec", "--skip-git-repo-check", "-s", "read-only", "-c", 'model_provider="britto"', "-c", prov, "oi"]
+rc, saida, motivo = 1, b"", ""
+try:
+    f = subprocess.Popen(cmd, cwd=casa, env=amb, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        saida, _ = f.communicate(timeout=int(os.environ.get("BRITTO_TESTE_SEG") or 90)); s = f.returncode
+        sinal = -s if s < 0 else s - 128 if s > 128 else 0
+        if sinal in (signal.SIGILL, signal.SIGSEGV, signal.SIGBUS, signal.SIGABRT, signal.SIGFPE, signal.SIGTRAP):
+            rc, motivo = 10, "travou (%s%s)" % (signal.Signals(sinal).name, ": usa instruções que este processador não tem" if sinal == signal.SIGILL else "")
+        elif s in (126, 127): rc, motivo = 10, "não abre neste computador"
+        elif s == 0 and pedidos and b"BRITTO-OK" in saida: rc = 0
+        else: motivo = "terminou sem responder (código %d)" % s
+    except subprocess.TimeoutExpired:
+        motivo = "demorou demais para responder"
+    finally:
+        try: os.killpg(f.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+except OSError:
+    rc, motivo = 10, "não abre neste computador"
+shutil.rmtree(casa, ignore_errors=True)
+if motivo: print(motivo)
+sys.exit(rc)
+PY
+}
+
+codex_versao() { codex --version 2>/dev/null </dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1; }
+nao_menor() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$2" ]; }   # nao_menor A B: A >= B
+
+codex_versoes() { # estáveis oficiais, da mais nova para a mais antiga. Vazio = não deu para consultar.
+  local nova v
+  nova=$(curl -fsS --proto '=https' --max-time 30 -o /dev/null -w '%{redirect_url}' https://github.com/openai/codex/releases/latest 2>/dev/null) || return 1
+  nova=${nova##*/rust-v}; [[ "$nova" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  echo "$nova"
+  GIT_TERMINAL_PROMPT=0 timeout 60 git ls-remote --tags https://github.com/openai/codex 'rust-v*' 2>/dev/null </dev/null | sed -nE 's|.*refs/tags/rust-v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -rV \
+    | while read -r v; do [ "$v" != "$nova" ] && nao_menor "$nova" "$v" && nao_menor "$v" "$CODEX_MINIMA" && echo "$v"; done
+  return 0
+}
+
+processador_antigo() { [ "$(uname -m)" = x86_64 ] && ! { grep -qw bmi2 /proc/cpuinfo && grep -qw avx2 /proc/cpuinfo; }; }
+processador() { echo "$(uname -m) $(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-)"; }
+codex_reprovadas() { grep -qxF "processador=$(processador)" "$CODEX_NOTA" 2>/dev/null && sed -n 's/^reprovada=//p' "$CODEX_NOTA"; }   # só valem para este processador
+
+gravar_texto() { # gravar_texto arquivo: grava o que vier da entrada, inteiro ou nada
+  local t; mkdir -p "$(dirname "$1")" && t=$(mktemp "$(dirname "$1")/.britto.XXXXXX") || return 1
+  if cat > "$t" && mv -f "$t" "$1"; then return 0; fi
+  rm -f "$t"; return 1
+}
+
+anotar_codex() { # anotar_codex escolhida "reprovadas"
+  local exe x; exe=$(readlink -f "$(command -v codex 2>/dev/null)" 2>/dev/null)
+  { echo "# Britto Wizard: Codex testado neste computador (uma conversa completa com um servidor local)"
+    echo "data=$(date -Iseconds)"; echo "processador=$(processador)"; echo "escolhida=${1:-nenhuma}"
+    [ -z "$1" ] || { echo "executavel=$exe"; echo "sha256=$(sha256sum "$exe" 2>/dev/null | cut -d' ' -f1)"; }
+    for x in $2; do echo "reprovada=$x"; done
+  } | gravar_texto "$CODEX_NOTA" || aviso "não consegui anotar a versão em $CODEX_NOTA"
+}
+
+CODEX_PRENDER=""   # sim = o OpenBot deve usar o Codex daqui; nao = pode cuidar do dele; vazio = não deu para saber, não mexe
+acertar_codex() { # deixa instalada a estável mais nova que passa no teste; se nenhuma passar, falha e diz por quê
+  local antes exe="" lista nova="" ver rc motivo ruins tent=0 oficial_aqui="" naoveio="" atalho
+  atalho=$(readlink "$HOME/.local/bin/codex" 2>/dev/null)
+  antes=$(codex_versao); tem codex && exe=$(readlink -f "$(command -v codex)")
+  [[ "$exe" == */packages/standalone/* ]] && oficial_aqui=1
+  # Instalado por fora (npm, brew) ou versão de teste: se funciona, é escolha da pessoa
+  if [ -n "$antes" ] && { [ -z "$oficial_aqui" ] || [[ "$antes" == *-* ]]; } && nao_menor "$antes" "$CODEX_MINIMA"; then
+    if testar_codex "$exe" >/dev/null; then ok "Codex $antes já instalado e testado"; anotar_codex "$antes" "$(codex_reprovadas)"; ! processador_antigo || CODEX_PRENDER=sim; return 0; fi
+  fi
+  lista=$(codex_versoes); ruins=$(codex_reprovadas)
+  if [ -n "$lista" ]; then nova=${lista%%$'\n'*}
+  else
+    aviso "não consegui consultar as versões do Codex"
+    if [ -n "$antes" ] && nao_menor "$antes" "$CODEX_MINIMA" && testar_codex "$exe" >/dev/null; then ok "Codex $antes mantido (testado agora)"; ! processador_antigo || CODEX_PRENDER=sim; return 0; fi
+    lista=$CODEX_RESERVA; info "usando a $CODEX_RESERVA, a última que testamos"
+  fi
+  [[ "$lista" == *$'\n'* || "$lista" = "$CODEX_RESERVA" ]] || ! nao_menor "$lista" "$CODEX_RESERVA" || lista+=$'\n'"$CODEX_RESERVA"   # a lista de versões veio só com a mais nova
+  if [ -f "$HOME/.local/bin/codex" ] && [ ! -L "$HOME/.local/bin/codex" ]; then   # programa inteiro, não atalho: o instalador passaria por cima
+    atalho="$HOME/.local/bin/codex.antes-britto"; cp -p "$HOME/.local/bin/codex" "$atalho" || { erro "não consegui guardar o Codex que já existia"; return 1; }
+  fi
+  for ver in $lista; do
+    grep -qxF "$ver" <<<"$ruins" && { info "Codex $ver: já travou neste computador, pulando"; continue; }
+    [ "$tent" -lt 5 ] || break
+    tent=$((tent + 1))
+    if [ "$(codex_versao)" != "$ver" ] || [[ "$(readlink -f "$(command -v codex)")" != */packages/standalone/* ]]; then
+      info "instalando Codex $ver…"
+      # a mais nova entra como "latest", para o Codex seguir se atualizando; a anterior fica presa até rodar este comando de novo
+      if [ "$ver" = "$nova" ]; then instalar codex; else instalar codex "$ver"; fi || { aviso "não consegui instalar o Codex $ver"; naoveio=1; continue; }
+      hash -r; [ "$(codex_versao)" = "$ver" ] || { aviso "o instalador do Codex não deixou a versão $ver em uso"; naoveio=1; continue; }
+    fi
+    exe=$(readlink -f "$(command -v codex)")
+    motivo=$(testar_codex "$exe"); rc=$?
+    [ "$rc" != 1 ] || { motivo=$(testar_codex "$exe"); rc=$?; }   # lentidão passageira merece outra chance
+    if [ "$rc" = 0 ]; then
+      anotar_codex "$ver" "$ruins"
+      if [ -z "$nova" ] || [ -n "$naoveio" ]; then ! processador_antigo || CODEX_PRENDER=sim; ok "Codex $ver instalado e testado"; aviso "a versão mais nova não pôde ser testada agora; rode este comando de novo mais tarde"
+      elif [ "$ver" = "$nova" ]; then CODEX_PRENDER=nao; ok "Codex $ver instalado e testado (a mais nova)"
+      else CODEX_PRENDER=sim; ok "Codex $ver instalado e testado"; info "a $nova não funciona neste computador; rode este comando de novo quando sair outra"; fi
+      return 0
+    fi
+    aviso "Codex $ver: $motivo"
+    [ "$rc" = 10 ] || break   # não é incompatibilidade: trocar de versão não resolve
+    ruins=$(printf '%s\n%s' "$ruins" "$ver" | sed '/^$/d' | sort -uV); anotar_codex "" "$ruins"
+  done
+  # Não deu: volta para a que estava e diz a verdade
+  if [ -n "$antes" ] && [ "$(codex_versao)" != "$antes" ]; then
+    info "voltando para o Codex $antes"
+    if [ -n "$oficial_aqui" ]; then instalar codex "$antes"; elif [ -n "$atalho" ]; then ln -sfnT "$atalho" "$HOME/.local/bin/codex"; fi
+    hash -r; [ "$(codex_versao)" = "$antes" ] || erro "não consegui voltar para o Codex $antes"
+  fi
+  if tem codex && ver=$(codex_versao) && nao_menor "$ver" "$CODEX_MINIMA" && testar_codex "$(readlink -f "$(command -v codex)")" >/dev/null; then
+    aviso "mantive o Codex $ver, que funciona"; anotar_codex "$ver" "$ruins"; [ -z "$ruins" ] || CODEX_PRENDER=sim; return 0
+  fi
+  erro "nenhuma versão do Codex passou no teste neste computador"; return 1
+}
+
+codex_no_openbot() { # o OpenBot baixa um Codex só dele. Quando esse não serve, aponta para o daqui (OPENBOT_CODEX_PATH, opção oficial do OpenBot)
+  local exe dele meu="" seu=${OPENBOT_CODEX_PATH:-}
+  tem openbot && tem codex || return 0
+  exe=$(readlink -f "$(command -v codex)")
+  [ ! -f "$CODEX_OPENBOT" ] || meu=$(sed -n 's/^OPENBOT_CODEX_PATH="\(.*\)"$/\1/p' "$CODEX_OPENBOT")
+  if [ -n "$seu" ] && [ "$seu" != "$meu" ] && [ "$seu" != "$exe" ]; then
+    testar_codex "$seu" >/dev/null && { info "OpenBot: mantido o Codex que você já configurou ($seu)"; return 0; }
+    erro "OpenBot: o Codex configurado em OPENBOT_CODEX_PATH ($seu) não funciona"; return 1
+  fi
+  if [ "$CODEX_PRENDER" != sim ]; then
+    dele=$(ls -d "${XDG_CONFIG_HOME:-$HOME/.config}"/OpenBot/provider-runtimes/codex/*/[0-9]*/bin/codex 2>/dev/null | sort -V | tail -1)
+    if [ -n "$dele" ]; then testar_codex "$dele" >/dev/null; [ $? != 10 ] || CODEX_PRENDER=sim; fi
+  fi
+  case "$CODEX_PRENDER" in
+    sim)
+      testar_codex "$exe" >/dev/null || { erro "OpenBot: não há um Codex que funcione para ele usar"; return 1; }
+      [[ "$exe" != *[\"\$\\]* ]] || { erro "OpenBot: o caminho do Codex tem caracteres que não dá para configurar"; return 1; }
+      [ "$meu" != "$exe" ] || { ok "OpenBot já configurado para o Codex que funciona"; return 0; }
+      printf '%s\n' '# Britto Wizard: o Codex que o OpenBot baixa trava neste computador. Para desfazer, apague este arquivo e saia e entre no Ubuntu.' "OPENBOT_CODEX_PATH=\"$exe\"" | gravar_texto "$CODEX_OPENBOT" \
+        || { erro "não consegui configurar o Codex do OpenBot"; return 1; }
+      ok "OpenBot vai usar o Codex que funciona"; aviso "feche o OpenBot e saia e entre no Ubuntu para valer" ;;
+    nao)
+      [ -z "$meu" ] || { rm -f "$CODEX_OPENBOT"; ok "OpenBot volta a cuidar do próprio Codex (saia e entre no Ubuntu para valer)"; } ;;
+  esac
+  return 0
+}
+
+abre() { # o programa instalado abre neste computador? (pega executável feito para outro processador)
+  local x=$1 rc; [ "$x" != cursor ] || x=cursor-agent
+  [ "$x" != openbot ] || return 0   # tem janela; quem abre é a pessoa
+  timeout 60 "$x" --version >/dev/null 2>&1 </dev/null; rc=$?
+  case $rc in 126|127|132|134|135|136|139) return 1 ;; *) return 0 ;; esac
 }
 
 passo_programas() {
@@ -127,12 +303,17 @@ passo_programas() {
   fi
   for p in $PROGS; do
     if [ -n "$SO" ]; then [[ " $SO " == *" $p "* ]] || continue; fi
-    if tem "$p"; then ok "$(nome "$p") já instalado"; continue; fi
-    [ -n "$SO" ] || sim "Instalar $(nome "$p")?" || continue
+    [ -n "$SO" ] || tem "$p" || sim "Instalar $(nome "$p")?" || continue
+    if [ "$p" = codex ]; then acertar_codex || FALHAS+=("Codex"); continue; fi
+    if tem "$p"; then
+      if abre "$p"; then ok "$(nome "$p") já instalado"; else erro "$(nome "$p") está instalado, mas não abre neste computador"; FALHAS+=("$(nome "$p")"); fi
+      continue
+    fi
     info "instalando $(nome "$p")…"
-    if instalar "$p" && hash -r && tem "$p"; then ok "$(nome "$p") instalado"; else erro "$(nome "$p") não instalou"; FALHAS+=("$(nome "$p")"); fi
+    if instalar "$p" && hash -r && tem "$p" && abre "$p"; then ok "$(nome "$p") instalado"; else erro "$(nome "$p") não instalou"; FALHAS+=("$(nome "$p")"); fi
   done
   if tem openbot; then liberar_openbot || FALHAS+=("perfil do OpenBot"); fi
+  codex_no_openbot || FALHAS+=("Codex no OpenBot")
 }
 
 limpar_host() { # aceita https://host/qualquer e devolve só o host; erro se não for um domínio
@@ -413,6 +594,8 @@ TXT
 situacao() {
   local p
   for p in $PROGS; do if tem "$p"; then ok "$(nome "$p")"; else echo -e "  ${c}– $(nome "$p")${z}"; fi; done
+  if [ -f "$CODEX_NOTA" ]; then info "Codex testado: $(sed -n 's/^escolhida=//p' "$CODEX_NOTA")$(sed -n 's/^reprovada=/, não funciona aqui: /p' "$CODEX_NOTA" | tr -d '\n')"; fi
+  [ ! -f "$CODEX_OPENBOT" ] || info "o OpenBot está usando o Codex deste computador ($CODEX_OPENBOT)"
   for p in $(grep -oE '^BRITTO_[A-Z0-9_]+' "$CHAVES" 2>/dev/null); do ok "$p configurada"; done
 }
 

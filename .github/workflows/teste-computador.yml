@@ -1,0 +1,39 @@
+# Instalador do computador (britto-local): escolha da versão do Codex. O teste completo, com os seis programas, é o teste-instalacao.
+name: teste-computador
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [britto-local, tests/computador-codex.sh, .github/workflows/teste-computador.yml]
+permissions:
+  contents: read
+jobs:
+  simulado:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/computador-codex.sh
+  real:   # o Codex 0.176.0 de verdade: passa num processador com BMI2 (controle) e trava num sem (emulado), o que o teste precisa perceber
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user >/dev/null
+      - name: Controle com BMI2, reprodução sem BMI2 e versão anterior
+        run: |
+          grep -qw bmi2 /proc/cpuinfo || { echo "✘ esta máquina não tem BMI2: não serve de controle"; exit 1; }
+          sed -n '/^testar_codex()/,/^}/p' britto-local > /tmp/f.sh; . /tmp/f.sh; export BRITTO_TESTE_SEG=240
+          set +e; falhas=0
+          curl -fsSL https://chatgpt.com/codex/install.sh -o /tmp/i.sh
+          caso() { # versão, processador (real ou um do qemu), resultado esperado
+            local exe=$HOME/.codex/packages/standalone/releases/$1-x86_64-unknown-linux-musl/bin/codex m rc
+            [ -x "$exe" ] || CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=$1 sh /tmp/i.sh </dev/null >/dev/null
+            [ "$2" = real ] || { printf '#!/bin/sh\nexec qemu-x86_64 -cpu %s %s "$@"\n' "$2" "$exe" > "/tmp/codex-$1-$2"; chmod +x "/tmp/codex-$1-$2"; exe=/tmp/codex-$1-$2; }
+            m=$(testar_codex "$exe"); rc=$?
+            if [ $rc = "$3" ]; then echo "✔ $1 em $2: $rc $m"; else echo "✘ $1 em $2: $rc $m (esperado $3)"; falhas=1; fi
+          }
+          caso 0.176.0 real 0
+          caso 0.175.0 real 0
+          caso 0.175.0 IvyBridge,-bmi1,-bmi2 0
+          caso 0.176.0 IvyBridge,-bmi1,-bmi2 10
+          exit $falhas
