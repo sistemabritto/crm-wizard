@@ -2,7 +2,9 @@
 # Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 26.04; também roda no 24.04). O servidor (VPS) usa o comando "britto".
 #   bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)
 # Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
-# Sem opções: pergunta só o domínio do negócio e acha sozinho o que existe nele. Pode rodar de novo. Não roda como root.
+# Sem opções: pergunta a senha das skills pagas (Enter = só as grátis) e o domínio do negócio (Enter = só o computador).
+# No OpenBot, deixa pronto um pedido que cria os agentes de exemplo. Pode rodar de novo. Não roda como root.
+# Automação: BRITTO_SENHA_SKILLS no ambiente evita a pergunta da senha (nunca passe a senha como opção: fica no histórico).
 #
 # Opções (nenhuma é necessária):
 #         --dominio seudominio.com.br   --skills pacote.zip ou link https
@@ -13,6 +15,9 @@ set -uo pipefail
 
 PROGS="claude codex cursor opencode hermes openbot"
 CHAVES="$HOME/.config/environment.d/90-britto.conf"   # única cópia das chaves: terminal e programas com janela leem daqui
+PACOTE_PAGO="https://github.com/sistemabritto/crm-wizard/releases/download/skills-pagas/skills-pagas.zip.enc"   # cifrado (AES-256, PBKDF2); só abre com a senha
+PACOTE_PAGO_SHA256="f4097475a5d2b709b73fa0c39d6dd4c9ad8b3234645d306d36b05ad38c503145"   # trocar o pacote = trocar esta linha (o CBC não confere integridade; o hash confere)
+SENHA_AMB=${BRITTO_SENHA_SKILLS:-}; unset BRITTO_SENHA_SKILLS   # não passa a senha para os instaladores de terceiros
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 v="\e[92m"; a="\e[93m"; r="\e[91m"; c="\e[90m"; z="\e[0m"
 ok() { echo -e "  ${v}✔${z} $*"; }; info() { echo -e "  • $*"; }; aviso() { echo -e "  ${a}!${z} $*"; }; erro() { echo -e "  ${r}✘ $*${z}"; }
@@ -103,7 +108,7 @@ instalar() {
 
 passo_programas() {
   local p falta=() x
-  for x in curl git python3 unzip xz; do command -v "$x" >/dev/null || falta+=("${x/#xz/xz-utils}"); done
+  for x in curl git python3 unzip xz openssl; do command -v "$x" >/dev/null || falta+=("${x/#xz/xz-utils}"); done
   dpkg -s fuse3 >/dev/null 2>&1 || falta+=(fuse3)
   if [ ${#falta[@]} -gt 0 ]; then
     info "instalando o básico do Ubuntu: ${falta[*]} (pede a sua senha)"
@@ -265,20 +270,49 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "não achei nada do Britto Wizard em $d (a VPS já está instalada e com o DNS apontado?)"; return 1; }
 }
 
+skills_pagas() { # skills_pagas pasta: pede a senha (não aparece), baixa o pacote cifrado e abre em pasta/p.zip
+  local s tent=0 enc="$1/p.enc"
+  s=$SENHA_AMB; SENHA_AMB=""
+  while :; do
+    if [ -z "$s" ]; then
+      echo -en "  ${a}Senha das skills pagas${z} ${c}[Enter usa só as grátis]${z}: "; IFS= read -rs s || s=""; echo
+      [ -n "$s" ] || return 1
+    fi
+    if [ ! -s "$enc" ]; then
+      curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$enc" "$PACOTE_PAGO" 2>/dev/null \
+        || { rm -f "$enc"; erro "não consegui baixar o pacote de skills pagas"; FALHAS+=("skills pagas"); return 1; }
+      echo "$PACOTE_PAGO_SHA256  $enc" | sha256sum -c --quiet - >/dev/null 2>&1 \
+        || { rm -f "$enc"; erro "o pacote baixado não conferiu (rode de novo; se repetir, o instalador está desatualizado)"; FALHAS+=("skills pagas"); return 1; }
+    fi
+    if openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in "$enc" -out "$1/p.zip" -pass fd:3 3<<<"$s" 2>/dev/null \
+       && python3 -I -c 'import sys,zipfile; sys.exit(0 if zipfile.is_zipfile(sys.argv[1]) else 1)' "$1/p.zip"; then
+      ok "senha certa: skills pagas liberadas"; return 0
+    fi
+    rm -f "$1/p.zip"; s=""; tent=$((tent + 1))
+    [ "$tent" -lt 3 ] || { erro "senha errada 3 vezes; seguindo só com as grátis"; FALHAS+=("senha das skills pagas"); return 1; }
+    aviso "senha errada, tente de novo"
+  done
+}
+
 passo_skills() { # grátis: as do repositório público. Pacote: zip ou link recebido na área de acesso.
   local tmp n=0 i=0 s nome alvo dest t
   echo; info "Skills (passo a passo pronto que a IA segue)"
-  if [ -z "$SKILLS" ]; then
-    SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip "$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"/skills-*.zip 2>/dev/null | head -1)
-    echo -en "  ${a}Pacote de skills: arquivo .zip ou link da área de acesso${z} ${c}[${SKILLS:-Enter usa só as grátis}]${z}: "; read -r s; SKILLS=${s:-$SKILLS}
-  fi
   tmp=$(mktemp -d) || return 1
+  # ordem: --skills, senha (digitada ou no ambiente), .zip em Downloads, só as grátis
+  if [ -z "$SKILLS" ]; then
+    if skills_pagas "$tmp"; then SKILLS="$tmp/p.zip"
+    else
+      SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip "$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"/skills-*.zip 2>/dev/null | head -1)
+      [ -z "$SKILLS" ] || info "usando o pacote ${SKILLS/#$HOME/\~}"
+    fi
+  fi
   # só a pasta skills do repositório (o resto é grande)
   { git clone -q --depth 1 --filter=blob:none --sparse --branch "${BRITTO_REF:-main}" https://github.com/sistemabritto/crm-wizard.git "$tmp/r" </dev/null \
     && git -C "$tmp/r" sparse-checkout set skills </dev/null && mv "$tmp/r/skills" "$tmp/skills"; } 2>/dev/null \
     || { erro "não consegui baixar as skills grátis"; FALHAS+=("skills grátis"); }
   if [ -n "$SKILLS" ]; then
-    if [[ "$SKILLS" == https://* ]]; then curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$tmp/p.zip" "$SKILLS"; else cp -- "${SKILLS/#\~/$HOME}" "$tmp/p.zip"; fi 2>/dev/null
+    if [ "$SKILLS" = "$tmp/p.zip" ]; then :
+    elif [[ "$SKILLS" == https://* ]]; then curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$tmp/p.zip" "$SKILLS"; else cp -- "${SKILLS/#\~/$HOME}" "$tmp/p.zip"; fi 2>/dev/null
     python3 -I - "$tmp/p.zip" "$tmp/pacote" <<'PY' || { rm -rf "$tmp/pacote"; erro "pacote de skills inválido ou não encontrado"; FALHAS+=("pacote de skills"); }
 import stat, sys, zipfile
 try:
@@ -320,14 +354,14 @@ passo_conexoes() {
     if [ -n "$DOMINIO" ]; then procurar "$DOMINIO"
     else
       while :; do
-        echo -en "  ${a}Domínio do seu negócio (ex.: seudominio.com.br; Enter pula)${z}: "; read -r x || break
+        echo -en "  ${a}Domínio do seu negócio, se já tem a VPS (ex.: seudominio.com.br)${z} ${c}[Enter: vou usar só o computador]${z}: "; read -r x || break
         [ -n "$x" ] || break
         procurar "$x" && break
       done
     fi
   fi
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
-  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "nenhuma VPS ligada agora; quando ela estiver pronta, rode este comando de novo"; return 0; }
+  [ -n "$CRM$POSTIZ$OPENREPLY" ] || { info "sem VPS por enquanto: tudo pronto para usar só no computador (com a VPS no ar, rode de novo)"; return 0; }
   if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
   if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
   if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
@@ -347,6 +381,28 @@ passo_conexoes() {
   fi
 }
 
+passo_agentes() { # OpenBot não tem importação por arquivo: deixa o pedido pronto, que o próprio OpenBot executa
+  tem openbot || return 0
+  local docs f t; docs=$(xdg-user-dir DOCUMENTS 2>/dev/null); [ -d "$docs" ] || docs="$HOME"
+  f="$docs/OpenBot - montar meu time.txt"
+  t=$(mktemp "$docs/.britto.XXXXXX") || { aviso "não consegui salvar o pedido do OpenBot"; return 0; }
+  cat > "$t" <<'TXT'
+Monte meu time inicial no OpenBot (Britto Wizard). Não conecte contas, não crie rotinas e não publique nada.
+
+1. Skills: para cada pasta de ~/.agents/skills que tenha SKILL.md, copie a pasta para o seu workspace e registre como skill local (openbot.create_skill), sem mudar o conteúdo. Pule as que já existirem.
+
+2. Crie estes agentes, cada um com as skills dele que existirem (openbot.install_local_skill):
+   - Conteúdo · "Roteiros, Reels, carrosséis, legendas, VSL e peças visuais da marca" · skills: viral-copy-wizard, slides-wizard, vsl-wizard, reels-mix-wizard, design-wizard, postiz-wizard
+   - Tráfego · "Campanhas da Meta, rastreamento de eventos, funil e páginas com pixel" · skills: meta-ads-traffic-manager, rastreamento-avancado, funil-wizard, site-trackeado
+   Primeira tarefa de cada um: se apresentar em 3 linhas e dizer o que precisa de mim para começar.
+
+3. No fim, me mostre uma tabela: agente, skills instaladas e o que ficou faltando.
+TXT
+  mv -f "$t" "$f" || { rm -f "$t"; aviso "não consegui salvar o pedido do OpenBot em ${f/#$HOME/\~}"; return 0; }
+  echo; ok "pedido para montar o time no OpenBot salvo em ${f/#$HOME/\~}"
+  info "abra o OpenBot, entre na conta, converse com o primeiro agente e cole o texto desse arquivo"
+}
+
 situacao() {
   local p
   for p in $PROGS; do if tem "$p"; then ok "$(nome "$p")"; else echo -e "  ${c}– $(nome "$p")${z}"; fi; done
@@ -357,6 +413,7 @@ echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
 [ "$MODO" = status ] && { situacao; exit 0; }
 [ "$MODO" = conectar ] || { passo_programas; passo_skills; }
 passo_conexoes
+[ "$MODO" = conectar ] || passo_agentes
 echo; info "Agora entre na sua conta em cada programa (abra um terminal novo antes; nos programas com janela, saia e entre no Ubuntu):"
 for p in $PROGS; do tem "$p" && echo "    $(nome "$p"): $(entrar "$p")"; done
 if [ -n "$CRM" ]; then

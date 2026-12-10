@@ -10,9 +10,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/mai
 O comando é igual para todo mundo. Ele pergunta, em ordem:
 
 1. **Programas:** Enter instala todos, pelos instaladores oficiais.
-2. **Skills:** Enter instala as grátis. Comprou o pacote? Cole o link ou deixe o `skills-*.zip` em `~/Downloads`, que ele acha.
-3. **Domínio do negócio** (ex.: `seudominio.com.br`): ele acha sozinho o CRM, o Postiz e o OpenReply que existirem ali.
-4. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
+2. **Senha das skills pagas:** digite a senha que recebeu na compra (não aparece na tela) e ele baixa e instala as 9 skills pagas. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
+3. **Domínio do negócio** (ex.: `seudominio.com.br`): ele acha sozinho o CRM, o Postiz e o OpenReply que existirem ali. Ainda sem VPS? Enter e tudo fica pronto só no computador.
+4. **OpenBot:** ele salva em `Documentos/OpenBot - montar meu time.txt` um pedido pronto. Abra o OpenBot, cole o texto no primeiro agente e ele cria os agentes de exemplo (Conteúdo e Tráfego) com as skills.
+5. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
 
 No final, entre na sua conta em cada programa; o comando lista como.
 
