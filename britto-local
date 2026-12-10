@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 26.04; também roda no 24.04). O servidor (VPS) usa o comando "britto".
-#   bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)
+#   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
 # Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
 # Sem opções: pergunta a senha das skills pagas (Enter = só as grátis) e o domínio do negócio (Enter = só o computador).
 # No OpenBot, deixa pronto um pedido que cria os agentes de exemplo. Pode rodar de novo. Não roda como root.
@@ -11,6 +11,13 @@
 #         --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
 #         --so "claude codex cursor opencode hermes openbot"   instala só estes, sem perguntar
 #         --conectar   só liga as conexões     --status   mostra a situação
+#
+# Também roda numa linha só, direto do pipe (wget já vem no Ubuntu; o curl o próprio script instala):
+#   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
+# O script inteiro fica dentro de { }: o bash lê o bloco todo antes de rodar, e só então a entrada passa para o teclado.
+# Só quando o próprio script veio pelo pipe (BASH_SOURCE vazio); "bash britto-local < respostas" continua lendo o arquivo.
+{
+if [ -z "${BASH_SOURCE[0]:-}" ] && [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then exec </dev/tty; fi
 set -uo pipefail
 
 PROGS="claude codex cursor opencode hermes openbot"
@@ -427,3 +434,5 @@ fi
 echo
 [ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
 ok "Pronto"
+exit
+}

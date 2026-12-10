@@ -2,10 +2,9 @@
 
 São **dois comandos no mesmo repositório**: `britto` instala o servidor (VPS) e `britto-local` prepara o seu computador com Ubuntu, inclusive recém-formatado.
 
-Com o seu usuário normal:
+Com o seu usuário normal, uma linha só (o `wget` já vem no Ubuntu):
 ```bash
-sudo apt update && sudo apt install -y curl
-bash <(curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local)
+wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
 ```
 O comando é igual para todo mundo. Ele pergunta, em ordem:
 
