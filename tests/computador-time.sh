@@ -18,7 +18,7 @@ casa() {
   printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
   cat > "$H/.local/bin/git" <<SH
 #!/bin/bash
-case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "$RAIZ/skills/radar-de-mercado" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "$RAIZ/skills/radar-de-mercado" "\${*: -1}/skills/"; [ ! -f "$H/sem-radar" ] || rm -rf "\${*: -1}/skills/radar-de-mercado" ;; ls-remote) exit 1 ;; esac
 SH
   printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" "$H/.local/bin/systemctl" >/dev/null; chmod +x "$H"/.local/bin/*
 }
@@ -119,6 +119,17 @@ confere "comprou depois: mostra as skills que faltam ao agente antigo" diz 'Web 
 
 mkdir -p "$H/.agents/skills/crm-relacionamento"; printf -- '---\nname: crm-relacionamento\ndescription: x\n---\n' > "$H/.agents/skills/crm-relacionamento/SKILL.md"; roda --status
 confere "quem já tem a skill do CRM continua vendo" diz "crm-relacionamento"
+
+casa; roda --so openbot; mv "$(Z)" "$T/antigo.zip"; rm -rf "$H/.agents/skills/radar-de-mercado"; cp "$T/antigo.zip" "$(Z)"
+touch "$H/sem-radar"; roda --so openbot; rm "$H/sem-radar"
+confere "sem o Radar, o .zip de antes não fica para importar" [ ! -e "$(Z)" ]
+cp "$T/antigo.zip" "$H/Downloads/meu.zip"; echo meu > "$(Z)"; touch "$H/sem-radar"; roda --so openbot; rm "$H/sem-radar"
+confere "e o arquivo da pessoa continua lá" grep -qx meu "$(Z)"
+
+casa; rm -rf "$H/.agents/skills/radar-de-mercado"; printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$HOME/claude-recebeu"\n' > "$H/.local/bin/claude"; chmod +x "$H/.local/bin/claude"
+{ sed '/^if \[ "\$MODO" = menu \]; then/,$d' "$SCRIPT"; echo 'conversar radar oi; echo "rc=$?"'; echo '}'; } > "$T/conversar.sh"
+env -i HOME="$H" PATH="$H/.local/bin:/usr/bin:/bin" LANG=C.UTF-8 BRITTO_SEM_MENU=1 bash "$T/conversar.sh" --so openbot </dev/null > "$T/saida" 2>&1
+confere "instalação de antes do Radar: o menu busca a skill e abre a conversa" eval 'diz "rc=0" && [ -f "$H/.agents/skills/radar-de-mercado/SKILL.md" ] && grep -q "Você é o Radar" "$H/claude-recebeu"'
 
 echo "4. Banco do OpenBot ilegível e computador sem OpenBot"
 casa; mkdir -p "$H/.config/OpenBot"; echo lixo > "$H/.config/OpenBot/openbot.db"; tudo
