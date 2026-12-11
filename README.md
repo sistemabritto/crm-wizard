@@ -11,7 +11,7 @@ Fork do [SetupOrion](https://github.com/oriondesign2015/SetupOrion) (MIT) da **O
 sudo -i
 bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 ```
-O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dependências, Docker e Swarm. Depois segue direto pelos passos, sem menu:
+O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dependências, Docker e Swarm. Depois abre o menu: com as setas, Enter em **Instalar ou continuar** e ele segue sozinho pelos passos (`britto-wizard instalar` vai direto):
 
 1. **Traefik + Portainer**, com HTTPS automático e admin criado sozinho.
 2. **CRM:** `evo-britto-crm` (serviços, infoprodutos e quem vende pelo WhatsApp). O `evo-jud-crm` saiu do menu em 07/12/2026; as instalações jurídicas que já existem continuam funcionando com `britto-wizard`.

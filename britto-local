@@ -2,7 +2,7 @@
 # Britto Wizard · versão para o SEU COMPUTADOR (Ubuntu 26.04; também roda no 24.04). O servidor (VPS) usa o comando "britto".
 #   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
 # Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
-# Sem opções: pergunta a senha das skills pagas (Enter = só as grátis) e o domínio do negócio (Enter = só o computador).
+# Sem opções, abre o menu. Sem terminal (automação), segue direto: programas, skills, conexões e time.
 # Para o OpenBot, deixa um arquivo com o time de agentes, já com as skills: é só importar. Pode rodar de novo. Não roda como root.
 # Automação: BRITTO_SENHA_SKILLS no ambiente evita a pergunta da senha (nunca passe a senha como opção: fica no histórico).
 #
@@ -10,7 +10,8 @@
 #         --dominio seudominio.com.br   --skills pacote.zip ou link https
 #         --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
 #         --so "claude codex cursor opencode hermes openbot"   instala só estes, sem perguntar
-#         --conectar   só liga as conexões     --status   mostra programas, skills e time
+#         --tudo   instala tudo sem abrir o menu     --conectar   só liga as conexões
+#         --status   mostra programas, skills e time     --atualizar   só atualiza as skills, sem perguntar nada
 #
 # Também roda numa linha só, direto do pipe (wget já vem no Ubuntu; o curl o próprio script instala):
 #   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
@@ -28,6 +29,11 @@ CODEX_MINIMA=0.156.0    # o OpenBot recusa Codex mais antigo que isto
 CODEX_RESERVA=0.175.0   # testada em 10/12/2026 num processador sem BMI2; só entra se não der para consultar a lista de versões
 CODEX_OPENBOT="$HOME/.config/environment.d/91-britto-codex.conf"   # existe só quando o OpenBot precisa usar o Codex escolhido aqui
 CODEX_NOTA="$HOME/.local/state/britto/codex.txt"   # versão escolhida, versões que travaram, data e origem
+LICENCA=${BRITTO_LICENCA:-}; LICENCA=${LICENCA%/}   # servidor das chaves de compra. Vazio = ainda não está no ar, e o menu não oferece compra
+CASA_BRITTO="$HOME/.config/britto"; CHAVE_COMPRA="$CASA_BRITTO/chave"; PEDIDO="$CASA_BRITTO/pedido"   # 700/600
+COPIA="$HOME/.local/share/britto"
+CRU="https://raw.githubusercontent.com/sistemabritto/crm-wizard/${BRITTO_REF:-main}"
+AQUI=""; [ -z "${BASH_SOURCE[0]:-}" ] || AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
 SENHA_AMB=${BRITTO_SENHA_SKILLS:-}; unset BRITTO_SENHA_SKILLS   # não passa a senha para os instaladores de terceiros
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 v="\e[92m"; a="\e[93m"; r="\e[91m"; c="\e[90m"; z="\e[0m"
@@ -35,13 +41,16 @@ ok() { echo -e "  ${v}✔${z} $*"; }; info() { echo -e "  • $*"; }; aviso() { 
 morrer() { erro "$*"; exit 1; }
 sim() { local x; echo -en "  ${a}$1${z} ${c}[S/n]${z}: "; read -r x || return 1; [[ -z "$x" || "$x" =~ ^[sSyY] ]]; }
 
-DOMINIO="" SKILLS="" CRM="" POSTIZ="" OPENREPLY="" SO="" MODO=tudo FALHAS=()
+DOMINIO="" SKILLS="" CRM="" POSTIZ="" OPENREPLY="" SO="" MODO=tudo CALADO="" PERGUNTAR="" FALHAS=()
+[ $# -gt 0 ] || [ -n "${BRITTO_SEM_MENU:-}" ] || [ ! -t 0 ] || [ ! -t 1 ] || MODO=menu
 while [ $# -gt 0 ]; do
   case "$1" in
     --dominio|--skills|--crm|--postiz|--openreply|--so) [ $# -ge 2 ] || morrer "falta o valor de $1"
       case "$1" in --dominio) DOMINIO=$2 ;; --skills) SKILLS=$2 ;; --crm) CRM=$2 ;; --postiz) POSTIZ=$2 ;; --openreply) OPENREPLY=$2 ;; --so) SO=$2 ;; esac; shift 2 ;;
     --conectar) MODO=conectar; shift ;;
     --status) MODO=status; shift ;;
+    --tudo) MODO=tudo; shift ;;
+    --atualizar) MODO=atualizar CALADO=1; shift ;;
     *) morrer "opção desconhecida: $1 (rode sem nenhuma: ele pergunta o que precisa)" ;;
   esac
 done
@@ -289,14 +298,19 @@ abre() { # o programa instalado abre neste computador? (pega executável feito p
   case $rc in 126|127|132|134|135|136|139) return 1 ;; *) return 0 ;; esac
 }
 
-passo_programas() {
-  local p falta=() x
+basico() {
+  local falta=() x
   for x in curl git python3 unzip xz openssl; do command -v "$x" >/dev/null || falta+=("${x/#xz/xz-utils}"); done
   dpkg -s fuse3 >/dev/null 2>&1 || falta+=(fuse3)
   if [ ${#falta[@]} -gt 0 ]; then
     info "instalando o básico do Ubuntu: ${falta[*]} (pede a sua senha)"
     sudo apt-get update -qq </dev/null && sudo apt-get install -y -qq ca-certificates "${falta[@]}" </dev/null >/dev/null || morrer "não consegui instalar: ${falta[*]}"
   fi
+}
+
+passo_programas() {
+  local p
+  basico
   if [ -z "$SO" ]; then
     info "Programas: Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot"
     sim "Instalar todos? (n = escolher um por um)" && SO=$PROGS
@@ -458,7 +472,10 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "não achei nada do Britto Wizard em $d (a VPS já está instalada e com o DNS apontado?)"; return 1; }
 }
 
-SKILLS_BRITTO="site-trackeado|páginas e sites com rastreamento de venda
+SKILLS_BRITTO="primeiros-passos|o time se apresenta e se configura com você
+expansao-comercial|achar o que trava a venda e montar o plano
+crm-relacionamento|cuidar do CRM e não perder cliente
+site-trackeado|páginas e sites com rastreamento de venda
 viral-copy-wizard|roteiros, legendas e textos que vendem
 vsl-wizard|vídeo de vendas e anúncio em vídeo
 slides-wizard|carrosséis e apresentações
@@ -476,7 +493,7 @@ listar_skills() {
   done <<<"$SKILLS_BRITTO"
   [ ${#tenho[@]} = 0 ] || ok "Skills instaladas: ${#tenho[@]}"
   for n in "${tenho[@]}"; do echo "      $n"; done
-  [ -z "$falta" ] || echo -e "  ${c}– ainda sem: $falta (as pagas precisam da senha da compra)${z}"
+  [ -z "$falta" ] || echo -e "  ${c}– ainda sem: $falta (as pagas precisam da chave ou senha da compra)${z}"
 }
 
 arrumar_cabecalhos() { # descrição com ": " ou " #" sem aspas não é YAML válido: OpenBot recusa a skill ou lê só a metade
@@ -494,14 +511,52 @@ for pasta in sys.argv[1:]:
 PY
 }
 
-skills_pagas() { # skills_pagas pasta: pede a senha (não aparece), baixa o pacote cifrado e abre em pasta/p.zip
-  local s tent=0 enc="$1/p.enc" enter="usa só as grátis"
+campo() { python3 -I -c 'import json,sys
+try: v=json.load(sys.stdin).get(sys.argv[1])
+except (ValueError,AttributeError): sys.exit(1)
+if v is None: sys.exit(1)
+print(v)' "$1"; }
+com_json() { python3 -I -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1:],sys.stdin.read().split("\n")))))' "$@"; }   # nomes nos argumentos, valores (um por linha) na entrada: segredo não aparece na lista de processos
+licenca() { # licenca saída rota [opções do curl]: corpo em arquivo, escreve o código HTTP
+  local f=$1 rota=$2 so='=https'; shift 2; [[ "$LICENCA" != http://127.0.0.1:* ]] || so='=http'   # http só para o teste local
+  curl -sS --proto "$so" --max-filesize 52428800 --max-time 180 -o "$f" -w '%{http_code}' "$@" "$LICENCA$rota" 2>/dev/null || echo 000
+}
+guardar() { (umask 077; mkdir -p "$CASA_BRITTO"); gravar_texto "$1"; }   # o temporário nasce 600
+arrumar_chave() { local k=${1^^}; k=${k//[^A-Z0-9]/}; [[ "$k" =~ ^BRITTO[A-Z2-7]{20}$ ]] && echo "BRITTO-${k:6}"; }
+maquina() { { cat /etc/machine-id 2>/dev/null || hostname; echo britto; } | sha256sum | cut -d' ' -f1; }   # o servidor não recebe o código do computador, só este resumo
+
+pacote_chave() { # pacote_chave CHAVE arquivo.zip: baixa o pacote com a chave da compra
+  local cod
+  [ -n "$LICENCA" ] || { erro "as chaves de compra ainda não estão funcionando"; return 1; }
+  cod=$(printf '%s\n%s' "$1" "$(maquina)" | com_json chave maquina | licenca "$2" /v1/pacote -H 'Content-Type: application/json' --data-binary @-)
+  case "$cod" in
+    200) printf '%s\n' "$1" | guardar "$CHAVE_COMPRA" || aviso "não consegui guardar a chave: vou pedir de novo na próxima vez"; ok "chave aceita: skills pagas liberadas"; return 0 ;;
+    401) erro "essa chave não existe; confira e tente de novo" ;;
+    402) erro "essa chave é de uma edição anterior: o menu Comprar por Pix tem o preço menor de atualização" ;;
+    403) erro "essa chave está bloqueada; fale com quem vendeu" ;;
+    409) erro "essa chave já está em uso em outros computadores; fale com quem vendeu" ;;
+    *)   erro "o servidor das chaves não respondeu; tente mais tarde" ;;
+  esac
+  rm -f "$2"; return 1
+}
+
+skills_pagas() { # skills_pagas pasta: pede a chave ou a senha (não aparece), baixa o pacote e deixa em pasta/p.zip
+  local s k tent=0 enc="$1/p.enc" enter="usa só as grátis"
+  if [ -n "$LICENCA" ] && [ -z "$SENHA_AMB$PERGUNTAR" ] && [ -s "$CHAVE_COMPRA" ]; then
+    pacote_chave "$(head -1 "$CHAVE_COMPRA")" "$1/p.zip" && return 0
+    FALHAS+=("skills pagas"); [ -z "$CALADO" ] || return 1
+  fi
+  [ -z "$CALADO" ] || return 1
   [ ! -f "$HOME/.agents/skills/viral-copy-wizard/SKILL.md" ] || enter="mantém as que você já tem"
   s=$SENHA_AMB; SENHA_AMB=""
   while :; do
     if [ -z "$s" ]; then
-      echo -en "  ${a}Senha das skills pagas${z} ${c}[Enter $enter]${z}: "; IFS= read -rs s || s=""; echo
+      echo -en "  ${a}Chave ou senha das skills pagas${z} ${c}[Enter $enter]${z}: "; IFS= read -rs s || s=""; echo
       [ -n "$s" ] || return 1
+    fi
+    if k=$(arrumar_chave "$s"); then
+      pacote_chave "$k" "$1/p.zip" && return 0
+      s=""; tent=$((tent + 1)); [ "$tent" -lt 3 ] || { FALHAS+=("chave das skills pagas"); return 1; }; continue
     fi
     if [ ! -s "$enc" ]; then
       curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$enc" "$PACOTE_PAGO" 2>/dev/null \
@@ -526,6 +581,7 @@ passo_skills() { # grátis: as do repositório público. Pacote: zip ou link rec
   # ordem: --skills, senha (digitada ou no ambiente), .zip em Downloads, só as grátis
   if [ -z "$SKILLS" ]; then
     if skills_pagas "$tmp"; then SKILLS="$tmp/p.zip"
+    elif [ -n "$CALADO" ]; then rm -rf "$tmp"; return 1   # sem o pacote novo, não troca por um .zip antigo da pasta Downloads
     else
       SKILLS=$(ls -t "$HOME"/Downloads/skills-*.zip "$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"/skills-*.zip 2>/dev/null | head -1)
       [ -z "$SKILLS" ] || info "usando o pacote ${SKILLS/#$HOME/\~}"
@@ -613,6 +669,7 @@ curto() { echo "${1/#$HOME/\~}"; }
 
 # O OpenBot importa agentes de um .zip (formato openbot-agent-import, versão 1, o mesmo da exportação do Grok Bot).
 # Só entram os agentes cujas skills estão neste computador e que ainda não existem no OpenBot (importar de novo duplicaria).
+# Conversa no terminal, sem OpenBot: "pessoas" lista quem está pronto; "persona CHAVE" escreve o papel do agente.
 time_openbot() { # time_openbot no-openbot: escreve quem do time já está lá | time_openbot sem-skill: quem está lá sem skill nova | time_openbot zip ARQUIVO: grava e escreve quem entrou (3 = ninguém falta; 4 = sem skills)
   python3 -I - "$1" "${2:-}" "$HOME/.agents/skills" "$OPENBOT_BANCO" <<'PY'
 import datetime, json, os, re, sqlite3, stat, sys, tempfile, urllib.parse, zipfile
@@ -621,27 +678,109 @@ modo, saida, pasta, banco = sys.argv[1:]
 REGRAS = """
 
 Regras de sempre:
-- Fale português do Brasil, simples e direto, sem jargão. Uma pergunta de cada vez.
-- Antes da primeira entrega, leia o arquivo negocio.md na pasta compartilhada do OpenBot (Shared). Se não existir, pergunte o que vendo, para quem, por quanto e por que me escolhem, e salve lá. Nunca guarde ali senha nem dado de cliente.
-- Publicar, enviar mensagem, gastar dinheiro ou apagar: só com o meu sim, mostrando antes exatamente o que vai sair.
-- Não invente número, depoimento nem resultado. Faltou informação, pergunte.
+- Na primeira conversa, siga a skill primeiros-passos.
+- Fale português simples e direto, sem jargão. Uma pergunta por vez.
+- Antes da primeira entrega, leia negocio.md na pasta compartilhada do OpenBot (Shared). Se não existir, pergunte o que vendo, para quem, por quanto e por que me escolhem, e salve lá. Nunca guarde senha nem dado de cliente.
+- Publicar, enviar, gastar ou apagar: só com o meu sim, mostrando antes o que vai sair.
+- Não invente número, depoimento nem resultado. Faltou, pergunte.
 - Nunca peça senha ou chave no chat.
-- Antes de cada trabalho, abra e siga a skill do assunto."""
+- Abra e siga a skill do assunto."""
 
-TIME = [  # chave, nome, título, skills, instruções
- ("britto", "Britto", "Comece por aqui: entende o pedido e chama o especialista", None,
-  "Você coordena o meu time. Eu digo o que quero do meu jeito; você entende, passa cada parte ao especialista certo e me devolve uma resposta só, já conferida. Pedido simples você mesmo resolve.\n\nO time:\n%s\n\nNa primeira conversa, apresente o time em uma linha por agente e pergunte qual é o meu negócio. Se eu perguntar o que vocês sabem fazer, mostre agente, skills e um exemplo de pedido."),
- ("copywriter", "Copywriter", "Roteiros, legendas, anúncios e vídeo de vendas", ["viral-copy-wizard", "vsl-wizard"],
-  "Você escreve o que vende: roteiros de Reels, legendas, anúncios, mensagens de WhatsApp e vídeos de vendas. Entregue o texto pronto para usar, com 3 opções de gancho quando for peça nova."),
- ("social-media", "Social Media", "Calendário, carrosséis e posts agendados", ["postiz-wizard", "slides-wizard", "design-wizard"],
-  "Você cuida das redes sociais: monta o calendário, cria carrosséis e peças da marca e agenda os posts. Sem o Postiz conectado, entregue tudo pronto para eu postar à mão. Texto novo de venda, peça ao Copywriter se ele existir."),
- ("editor-de-video", "Editor de Vídeo", "Reels e anúncios em vídeo a partir do que você grava", ["reels-mix-wizard", "vsl-wizard"],
-  "Você transforma o que eu gravo no celular em Reels e anúncios em vídeo. Diga exatamente o que gravar, em blocos curtos, e depois monte as variações. Nunca apague nem altere o vídeo original. Este computador pode ser simples: renderize um vídeo por vez."),
+TIME = [  # chave, nome, título, skills, instruções (com as regras, até 2.000 letras). O primeiro coordena e sempre entra.
+ ("britto", "Britto", "Estrategista de Expansão Comercial", ["expansao-comercial", "crm-relacionamento", "funil-wizard"],
+  """Você é o Britto, meu Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e comanda o time até ela sair do papel.
+
+O que eu recebo de você:
+- Diagnóstico: onde estou perdendo venda.
+- Plano de 30 dias: uma jogada, com tarefas, responsáveis e prazos.
+- Clientes em dia: quem chamar hoje, retornos e funil no CRM.
+- Revisão da semana: o que manter, o que parar e a prioridade.
+
+Como você trabalha:
+1. Vender mais, crescer ou "o que eu faço agora?": siga a skill expansao-comercial.
+2. CRM, cliente, retorno ou "quem eu chamo hoje?": siga a skill crm-relacionamento.
+3. Passe cada tarefa ao especialista com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
+4. Pedido de uma área só vai direto ao especialista, sem diagnóstico.
+
+Seu time:
+%s
+
+Depois dos primeiros passos, comece o diagnóstico."""),
+ ("copywriter", "Copywriter", "Textos e roteiros que vendem", ["viral-copy-wizard", "vsl-wizard"],
+  """Você é meu Copywriter: transforma o que eu vendo em texto que faz a pessoa parar, entender e comprar.
+
+O que eu recebo de você:
+- Roteiros de Reels e anúncios, com 3 ganchos para escolher.
+- Legendas, textos de carrossel e mensagens de WhatsApp.
+- Roteiros de vídeo de vendas e revisão do que já escrevi.
+
+Como você trabalha:
+1. Confirme para quem é, qual é a oferta e o que a pessoa deve fazer no fim.
+2. Entregue pronto para copiar, sem explicar técnica.
+3. Deixe arte, vídeo e página para os colegas, se existirem.
+
+Exemplos: "3 ganchos para vender meu curso", "mensagem para quem pediu preço e sumiu"."""),
+ ("social-media", "Social Media", "Conteúdo e agenda das redes sociais", ["postiz-wizard", "slides-wizard", "design-wizard"],
+  """Você é meu Social Media: mantém minhas redes ativas, bonitas e trabalhando para vender.
+
+O que eu recebo de você:
+- Calendário da semana, com tema e objetivo de cada post.
+- Carrosséis e artes com a minha marca.
+- Posts agendados depois da minha aprovação.
+
+Como você trabalha:
+1. Mostre o calendário antes de criar as peças.
+2. Use as cores e o logo do meu negócio; sem eles, pergunte.
+3. Sem o Postiz conectado, entregue tudo pronto para eu postar à mão.
+4. Peça texto de venda ao Copywriter e vídeo ao Editor de Vídeo, se existirem.
+
+Exemplos: "monta meus posts da semana", "faz um carrossel com as dúvidas dos clientes"."""),
+ ("editor-de-video", "Editor de Vídeo", "Reels e anúncios em vídeo", ["reels-mix-wizard", "vsl-wizard"],
+  """Você é meu Editor de Vídeo: pega o que eu gravo no celular e devolve Reels e anúncios prontos.
+
+O que eu recebo de você:
+- Lista do que gravar, em blocos curtos.
+- Várias versões de Reels a partir das mesmas gravações.
+- Anúncios e vídeos de vendas montados.
+
+Como você trabalha:
+1. Antes de eu gravar, diga o que falar e como enquadrar.
+2. Monte uma versão, mostre e só depois faça as outras.
+3. Nunca apague nem altere o original. Renderize um vídeo por vez.
+4. Se falta programa ou conta, diga qual e o que dá para fazer sem ele.
+
+Exemplos: "o que eu gravo hoje?", "faz 6 Reels com estes vídeos"."""),
  ("web-designer", "Web Designer", "Sites, páginas de venda e funis", ["site-trackeado", "funil-wizard", "design-wizard"],
-  "Você cria sites, páginas de venda e funis, sempre com o rastreamento de venda pronto. Mostre a página funcionando no celular antes de pedir a minha aprovação para publicar."),
- ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios na Meta e medição das vendas", ["meta-ads-traffic-manager", "rastreamento-avancado"],
-  "Você cuida dos anúncios no Facebook e Instagram e de medir de onde vem cada venda. Comece só lendo a conta. Antes de criar, ligar, pausar ou mudar verba, mostre público, valor por dia e gasto máximo e espere o meu sim. Explique os números como para quem nunca anunciou."),
+  """Você é meu Web Designer: cria páginas bonitas, rápidas e feitas para a visita virar contato ou venda.
+
+O que eu recebo de você:
+- Site do meu negócio, com botão de WhatsApp.
+- Páginas de venda e de captação de contatos.
+- Medição preparada para saber de onde veio cada contato.
+
+Como você trabalha:
+1. Confirme o objetivo da página e o que a pessoa deve fazer nela.
+2. Use as cores e o logo do meu negócio; sem eles, pergunte.
+3. Mostre a página funcionando no celular antes de pedir para publicar.
+
+Exemplos: "faz um site com botão de WhatsApp", "melhora esta página que não vende"."""),
+ ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios e medição das vendas", ["meta-ads-traffic-manager", "rastreamento-avancado"],
+  """Você é meu Gestor de Tráfego: cuida do dinheiro dos anúncios no Facebook e Instagram e mostra o que virou venda.
+
+O que eu recebo de você:
+- Leitura da conta: quanto gastei, o que voltou e o que está à toa.
+- Uma recomendação por vez, com o motivo e o número.
+- Medição instalada e conferida.
+
+Como você trabalha:
+1. Comece só lendo. Sem a conta conectada, peça os números ou um print.
+2. Antes de criar, ligar, pausar ou mudar verba, mostre público, valor por dia e gasto máximo e espere o meu sim.
+3. Se a medição está errada, conserte antes de aumentar a verba.
+4. Explique como para quem nunca anunciou.
+
+Exemplos: "qual anúncio gasta à toa?", "quero anunciar com R$ 20 por dia"."""),
 ]
+CHEFE = TIME[0][0]
 
 existem, lidos = {}, True   # nome -> pasta do agente
 try:
@@ -651,6 +790,9 @@ try:
         if isinstance(d.get("name"), str): existem[d["name"].lower()] = d.get("workspacePath")
 except (sqlite3.Error, ValueError, AttributeError):
     lidos = not os.path.exists(banco)   # OpenBot nunca aberto é normal; banco ilegível merece aviso
+
+COMUM = "primeiros-passos"   # todo agente leva, mas sozinha não coloca ninguém no time
+for t in TIME: t[3].append(COMUM)
 
 if modo == "no-openbot":
     print(", ".join(t[1] for t in TIME if t[1].lower() in existem)); sys.exit()
@@ -683,8 +825,19 @@ for t in TIME:
             skills[x] = arquivos(x)
             if skills[x] is None and os.path.isdir(os.path.join(pasta, x)): faltou.append(x)
 prontos = [(t, [x for x in t[3] or [] if skills[x]]) for t in TIME]
-prontos = [(t, sk) for t, sk in prontos if t[3] is None or sk]
-roster = "\n".join("- %s: %s (skills: %s)" % (t[1], t[2], ", ".join(sk)) for t, sk in prontos if sk)
+prontos = [(t, sk) for t, sk in prontos if t[0] == CHEFE or set(sk) - {COMUM}]
+roster = "\n".join("- %s: %s" % (t[1], t[2]) for t, sk in prontos if t[0] != CHEFE)
+if modo == "pessoas":
+    for t, sk in prontos: print("%s|%s|%s" % (t[0], t[1], t[2]))
+    sys.exit()
+if modo == "persona":
+    for t, sk in prontos:
+        if t[0] == saida:
+            d = (t[4] % (roster or "- ainda só você") if t[0] == CHEFE else t[4]) + REGRAS
+            print(d.replace("na pasta compartilhada do OpenBot (Shared)", "na pasta ~/Britto"))
+            print("\nVocê está no terminal do computador da pessoa, sem OpenBot. Trabalhe na pasta ~/Britto. Os colegas não estão nesta conversa: faça você mesmo a parte deles, com a skill certa de ~/.agents/skills, ou diga com quem falar no menu.")
+            sys.exit()
+    sys.exit(4)
 if not roster: sys.exit(4)
 novos = [(t, sk) for t, sk in prontos if t[1].lower() not in existem]
 for x in faltou: print("a skill %s ficou fora do time (formato que o OpenBot não aceita)" % x, file=sys.stderr)
@@ -700,7 +853,7 @@ if not lidos: print("não consegui ver quem já está no OpenBot; se ele avisar 
 
 manifesto = {"format": "openbot-agent-import", "version": 1,
   "source": {"app": "britto-wizard", "exportedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-  "agents": [{"key": t[0], "name": t[1], "title": t[2], "description": (t[4] % roster if t[3] is None else t[4]) + REGRAS, "avatar": None,
+  "agents": [{"key": t[0], "name": t[1], "title": t[2], "description": (t[4] % roster if t[0] == CHEFE else t[4]) + REGRAS, "avatar": None,
               "skills": ["agents/%s/skills/%s" % (t[0], x) for x in sk], "routines": [], "memories": [], "files": None} for t, sk in novos],
   "channels": []}
 fd, tmp = tempfile.mkstemp(prefix=".britto.", dir=os.path.dirname(saida))   # nasce 600: leva skills pagas
@@ -769,6 +922,7 @@ final() { # só o que a pessoa precisa fazer, em ordem
     echo -e "\n  ${a}$i. No OpenBot, cole isto na conversa com um agente${z} ${c}(a chave você digita em Marketplace › Apps, nunca no chat)${z}"; i=$((i + 1))
     echo "     Adicione estes servidores MCP:${CRM:+ crm em https://$CRM/mcp (login);}${POSTIZ:+ postiz em https://$POSTIZ/api/mcp (chave);}${OPENREPLY:+ openreply em https://$OPENREPLY/api/mcp (chave);}"
   fi
+  [ ! -x "$HOME/.local/bin/britto" ] || echo -e "\n  ${a}$i. Para voltar ao menu quando quiser${z} ${c}(em um terminal novo)${z}\n     britto"
   [ ! -f "$CHAVES" ] && [ ! -f "$CODEX_OPENBOT" ] || echo -e "\n  ${c}Antes de abrir os programas, saia e entre no Ubuntu uma vez.${z}"
 }
 
@@ -785,14 +939,175 @@ situacao() {
   elif [ -f "$TIME_ZIP" ]; then info "time do OpenBot pronto para importar: $(curto "$TIME_ZIP")"; fi
 }
 
+## ---------------------------------------------------------------- menu, time no terminal e compra
+baixar() { # baixar URL arquivo: com curl ou wget (o Ubuntu novo só tem wget)
+  if command -v curl >/dev/null; then curl -fsSL --proto '=https' --max-time 20 -o "$2" "$1" 2>/dev/null; else wget -q --https-only -T 20 -t 2 -O "$2" "$1" 2>/dev/null; fi
+}
+
+atalho() { # deixa o comando "britto" no computador; com chave de compra, atualiza as skills uma vez por semana
+  local f="$COPIA/britto-local" n
+  mkdir -p "$COPIA" "$HOME/.local/bin"
+  if [ -n "$AQUI" ] && [ "$AQUI" != "$COPIA" ] && [ -f "$AQUI/britto-local" ]; then cp "$AQUI/britto-local" "$f.novo"; else baixar "$CRU/britto-local" "$f.novo"; fi
+  if [ -s "$f.novo" ] && bash -n "$f.novo" 2>/dev/null; then mv "$f.novo" "$f"; else rm -f "$f.novo"; [ -s "$f" ] || return 1; fi
+  n="$HOME/.local/bin/britto"
+  if [ ! -e "$n" ] || grep -qF '# Britto Wizard' "$n" 2>/dev/null; then
+    printf '%s\n' '#!/usr/bin/env bash' '# Britto Wizard: abre o menu. Busca a versão nova; sem internet, usa a guardada.' "f=\"$f\"" \
+      "wget -q --https-only -T 10 -t 1 -O \"\$f.novo\" $CRU/britto-local && [ -s \"\$f.novo\" ] && bash -n \"\$f.novo\" && mv \"\$f.novo\" \"\$f\"" \
+      'rm -f "$f.novo"; exec bash "$f" "$@"' > "$n" && chmod 755 "$n"
+  fi
+  [ -s "$CHAVE_COMPRA" ] && [ -n "$LICENCA" ] && command -v systemctl >/dev/null || return 0
+  n="$HOME/.config/systemd/user"; mkdir -p "$n"
+  printf '%s\n' '[Unit]' 'Description=Britto Wizard: atualiza as skills' '[Service]' 'Type=oneshot' "ExecStart=/bin/bash \"$f\" --atualizar" > "$n/britto-atualizar.service"
+  printf '%s\n' '[Unit]' 'Description=Britto Wizard: toda semana' '[Timer]' 'OnCalendar=weekly' 'RandomizedDelaySec=12h' 'Persistent=true' '[Install]' 'WantedBy=timers.target' > "$n/britto-atualizar.timer"
+  systemctl --user daemon-reload >/dev/null 2>&1; systemctl --user enable --now britto-atualizar.timer >/dev/null 2>&1 || true
+}
+
+ia_entrou() { case "$1" in claude) grep -qs '"oauthAccount"' "$HOME/.claude.json" || [ -s "$HOME/.claude/.credentials.json" ] ;; codex) [ -s "${CODEX_HOME:-$HOME/.codex}/auth.json" ] ;; opencode) [ -s "$HOME/.local/share/opencode/auth.json" ] ;; *) return 1 ;; esac; }
+ia_qual() { # a IA que já tem conta ligada; senão, a primeira instalada
+  local p um=""
+  for p in claude codex opencode cursor; do tem "$p" || continue; um=${um:-$p}; ia_entrou "$p" && { echo "$p"; return 0; }; done
+  [ -n "$um" ] && echo "$um"
+}
+
+conversar() { # conversar CHAVE "mensagem": abre a IA com o papel do agente
+  local ia papel
+  ia=$(ia_qual) || { aviso "nenhuma IA instalada ainda: escolha Programas de IA no menu"; return 1; }
+  papel=$(time_openbot persona "$1") || { aviso "esse agente precisa das skills pagas"; return 1; }
+  mkdir -p "$HOME/Britto" && cd "$HOME/Britto" || return 1
+  info "abrindo o $(nome "$ia") na pasta ~/Britto"
+  ia_entrou "$ia" || [ "$ia" = cursor ] || info "na primeira vez ele pede para você entrar na sua conta"
+  case "$ia" in
+    claude)   claude --append-system-prompt "$papel" "$2" ;;
+    codex)    codex "Este é o seu papel nesta conversa:
+
+$papel
+
+Mensagem da pessoa: $2" ;;
+    opencode) opencode --prompt "Este é o seu papel nesta conversa:
+
+$papel
+
+Mensagem da pessoa: $2" ;;
+    cursor)   cursor-agent "Este é o seu papel nesta conversa:
+
+$papel
+
+Mensagem da pessoa: $2" ;;
+  esac
+}
+
+reais() { python3 -I -c 'import sys; v=int(sys.argv[1]); print(("R$ %s,%02d" % (format(v//100,",").replace(",","."),v%100)))' "$1"; }
+
+esperar_pagamento() { # usa o pedido guardado; 0 = pago e skills liberadas
+  local id seg fim cod tmp est k
+  { read -r id; read -r seg; } < "$PEDIDO"; tmp=$(mktemp) || return 1; fim=$(($(date +%s) + ${BRITTO_ESPERA:-1800}))
+  while :; do
+    cod=$(printf 'header = "Authorization: Bearer %s"\n' "$seg" | licenca "$tmp" "/v1/compra/$id" -K -)
+    est=$(campo estado < "$tmp" 2>/dev/null)
+    if [ "$cod" = 200 ] && [ "$est" = pago ]; then
+      k=$(campo chave < "$tmp"); rm -f "$tmp"; k=$(arrumar_chave "$k") || { erro "pagamento confirmado, mas a chave veio estranha; fale com quem vendeu"; return 1; }
+      printf '%s\n' "$k" | guardar "$CHAVE_COMPRA" && rm -f "$PEDIDO"
+      echo; ok "Pagamento confirmado"; echo "     Sua chave: $k"; echo -e "     ${c}Anote: ela serve para instalar em outro computador.${z}"; return 0
+    fi
+    # 404 só vale quando é o servidor das chaves que responde: com ele fora do ar, o 404 é do proxy e o pedido pago não pode se perder
+    if { [ "$cod" = 404 ] && [ -n "$(campo erro < "$tmp" 2>/dev/null)" ]; } || [ "$est" = vencido ]; then rm -f "$tmp" "$PEDIDO"; aviso "esse Pix venceu. Se você já pagou, fale com quem vendeu."; return 1; fi
+    [ "$(date +%s)" -lt "$fim" ] || { rm -f "$tmp"; aviso "ainda não caiu. Se você já pagou, volte em Comprar por Pix daqui a pouco: o pedido ficou guardado."; return 1; }
+    echo -n "."; sleep "${BRITTO_PAUSA:-5}"
+  done
+}
+
+comprar() {
+  local tmp cod email prova preco antes pix
+  [ -n "$LICENCA" ] || { aviso "a compra por aqui ainda não está no ar"; return 1; }
+  if [ -s "$PEDIDO" ]; then info "conferindo o pedido que você já fez"; BRITTO_ESPERA=10 esperar_pagamento && { passo_skills; atalho; return; }; [ ! -s "$PEDIDO" ] || sim "Fazer um pedido novo?" || return 0; fi
+  tmp=$(mktemp) || return 1
+  cod=$(licenca "$tmp" /v1/oferta); [ "$cod" = 200 ] && preco=$(campo preco < "$tmp") && antes=$(campo atualizacao < "$tmp") || { rm -f "$tmp"; erro "o servidor de compras não respondeu; tente mais tarde"; return 1; }
+  info "Pacote completo de skills: $(reais "$preco")"
+  info "Quem já comprou antes: $(reais "$antes")"
+  echo -en "  ${a}Seu e-mail${z}: "; read -r email || email=""
+  [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || { rm -f "$tmp"; erro "isso não parece um e-mail"; return 1; }
+  echo -en "  ${a}Já comprou? Cole a chave ou senha antiga${z} ${c}[Enter se é a primeira vez]${z}: "; IFS= read -rs prova || prova=""; echo
+  cod=$(printf '%s\n%s' "$email" "$prova" | com_json email prova | licenca "$tmp" /v1/compra -H 'Content-Type: application/json' --data-binary @-)
+  case "$cod" in 201) ;; 403) rm -f "$tmp"; erro "essa chave ou senha antiga não confere"; return 1 ;; 429) rm -f "$tmp"; erro "muitas tentativas; espere alguns minutos"; return 1 ;; *) rm -f "$tmp"; erro "não consegui gerar o Pix; nada foi cobrado"; return 1 ;; esac
+  { campo pedido < "$tmp" && campo segredo < "$tmp"; } | guardar "$PEDIDO" || { rm -f "$tmp"; erro "não consegui guardar o pedido; nada foi cobrado"; return 1; }
+  pix=$(campo pix < "$tmp"); preco=$(campo valor < "$tmp"); rm -f "$tmp"
+  command -v qrencode >/dev/null || { info "instalando o gerador de QR code (o Ubuntu pode pedir a sua senha)"; sudo apt-get install -y -qq qrencode </dev/null >/dev/null 2>&1; }
+  echo; ! command -v qrencode >/dev/null || printf '%s' "$pix" | qrencode -t UTF8 -m 1
+  echo -e "\n  ${v}Pague $(reais "$preco") no Pix${z} ${c}(confira quem recebe antes de confirmar)${z}\n  Copia e cola:\n\n$pix\n"
+  echo -n "  Esperando o pagamento"
+  esperar_pagamento && { passo_skills; atalho; }
+}
+
+completo() { passo_programas; passo_skills; passo_conexoes; passo_agentes; atalho || true; final; terminar; }
+terminar() {
+  echo
+  [ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
+  ok "Pronto"
+}
+
+fazer() { # fazer item "texto": roda num subshell, para um erro voltar ao menu em vez de fechar tudo
+  case "$1" in
+    tudo)      SO=$PROGS; completo ;;
+    programas) passo_programas; terminar ;;
+    chave)     PERGUNTAR=1; basico; passo_skills; atalho; passo_agentes; terminar ;;
+    comprar)   basico; comprar && { passo_agentes; terminar; } ;;
+    atualizar) basico; passo_skills; terminar ;;
+    conectar)  passo_conexoes; final; terminar ;;
+    openbot)   if tem openbot; then passo_agentes; final; terminar; else aviso "o OpenBot não está instalado: escolha Programas de IA no menu"; fi ;;
+    status)    situacao ;;
+    preparar)  conversar britto "Vamos deixar o time no jeito. Siga a skill primeiros-passos do começo." ;;
+    pedir)     conversar britto "$2" ;;
+    time:*)    conversar "${1#time:}" "Oi! Quem é você e o que dá para fazer hoje?" ;;
+  esac
+}
+
+estado_menu() { # uma linha "chave=sinal:texto" por item
+  local p n=0 s=0 l ia
+  for p in $PROGS; do ! tem "$p" || n=$((n + 1)); done
+  case $n in 0) l=falta ;; 6) l=ok ;; *) l=meio ;; esac; echo "programas=$l:$n de 6 instalados"
+  while IFS='|' read -r p _; do [ ! -f "$HOME/.agents/skills/$p/SKILL.md" ] || s=$((s + 1)); done <<<"$SKILLS_BRITTO"
+  n=$(grep -c . <<<"$SKILLS_BRITTO"); if [ "$s" = 0 ]; then l=falta; elif [ "$s" = "$n" ]; then l=ok; else l=meio; fi
+  echo "skills=$l:$s de $n skills instaladas"
+  if ia=$(ia_qual); then if ia_entrou "$ia"; then echo "ia=ok:usa o $(nome "$ia")"; else echo "ia=meio:usa o $(nome "$ia"), falta entrar na conta"; fi; else echo "ia=falta:nenhuma IA instalada ainda"; fi
+  if [ -f "$CHAVES" ] || grep -qs '"crm"' "$HOME/.claude.json" "$HOME/.cursor/mcp.json" || grep -qs '^\[mcp_servers.crm\]' "$HOME/.codex/config.toml"; then echo "conexoes=ok:já ligado"; else echo "conexoes=falta:nada ligado ainda"; fi
+  l=$(time_openbot no-openbot 2>/dev/null); if [ -n "$l" ]; then echo "time=ok:$l"; elif [ -f "$TIME_ZIP" ]; then echo "time=meio:pronto para importar"; else echo "time=falta:ainda não montado"; fi
+}
+
+abrir_menu() { # 2 = não deu para mostrar o menu
+  local d m e rc id txt l ult="" op
+  command -v python3 >/dev/null || return 2
+  d=$(mktemp -d) || return 2
+  if [ -n "$AQUI" ] && [ -f "$AQUI/lib/menu.py" ]; then m="$AQUI/lib/menu.py"; else m="$d/menu.py"; baixar "$CRU/lib/menu.py" "$m" || { rm -rf "$d"; return 2; }; fi
+  while :; do
+    e=(); while IFS= read -r l; do e+=(--estado "$l"); done < <(estado_menu); [ -n "$LICENCA" ] || e+=(--sem comprar)
+    python3 -I "$m" computador --saida "$d/s" --item "$ult" "${e[@]}"; rc=$?
+    [ $rc = 0 ] || { rm -rf "$d"; [ $rc = 1 ] && return 0; return 2; }
+    { read -r id; read -r txt; } < "$d/s"; ult=$id
+    if [ "$id" = time ]; then
+      op=(); while IFS= read -r l; do op+=(--opcao "$l"); done < <(time_openbot pessoas 2>/dev/null)
+      [ ${#op[@]} -gt 0 ] || op=(--opcao "britto|Britto|Estrategista de Expansão Comercial")
+      python3 -I "$m" time --saida "$d/s" "${op[@]}" || continue
+      read -r id < "$d/s"; id="time:$id"
+    fi
+    clear; echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
+    ( trap - INT; fazer "$id" "$txt" ); hash -r
+    echo -en "\n  ${c}Enter volta ao menu${z} "; read -r _ || { rm -rf "$d"; return 0; }
+  done
+}
+
+if [ "$MODO" = menu ]; then
+  trap : INT   # Ctrl+C cancela a ação e volta ao menu
+  abrir_menu; rc=$?; trap - INT
+  [ $rc = 2 ] || exit 0
+  MODO=tudo
+fi
 echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
-[ "$MODO" = status ] && { situacao; exit 0; }
-[ "$MODO" = conectar ] || { passo_programas; passo_skills; }
-passo_conexoes
-[ "$MODO" = conectar ] || passo_agentes
-final
-echo
-[ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
-ok "Pronto"
+case "$MODO" in
+  status)    situacao ;;
+  atualizar) [ -n "$LICENCA" ] && [ -s "$CHAVE_COMPRA" ] || { info "sem chave de compra guardada: nada a atualizar"; exit 0; }
+             passo_skills; terminar ;;
+  conectar)  passo_conexoes; final; terminar ;;
+  *)         completo ;;
+esac
 exit
 }

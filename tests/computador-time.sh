@@ -5,7 +5,7 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$RAIZ/britto-local}; ER
 certo() { echo "  ✔ $1"; }; ruim() { echo "  ✘ $1"; ERROS=$((ERROS + 1)); }
 confere() { local d=$1; shift; if "$@" >/dev/null 2>&1; then certo "$d"; else ruim "$d"; fi; }
 nega() { ! "$@"; }
-PAGAS="viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
+PAGAS="expansao-comercial crm-relacionamento viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
 
 casa() {
   [ -z "${T:-}" ] || rm -rf "$T"
@@ -18,9 +18,9 @@ casa() {
   printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
   cat > "$H/.local/bin/git" <<SH
 #!/bin/bash
-case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
 SH
-  printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" >/dev/null; chmod +x "$H"/.local/bin/*
+  printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" "$H/.local/bin/systemctl" >/dev/null; chmod +x "$H"/.local/bin/*
 }
 roda() { env -i HOME="$H" PATH="/usr/bin:/bin" LANG=C.UTF-8 SHELL=/bin/bash bash "$SCRIPT" "$@" </dev/null > "$T/saida" 2>&1; RC=$?; }
 tudo() { roda --so openbot --skills "$T/pacote.zip"; }
@@ -68,8 +68,9 @@ confere "6 agentes no arquivo" [ "$(agentes)" = "britto copywriter social-media 
 confere "o arquivo segue as regras do OpenBot" regras "$(Z)"
 confere "só o dono lê o arquivo" [ "$(stat -c %a "$(Z)")" = 600 ]
 confere "sem sobra de arquivo temporário" nega compgen -G "$H/Downloads/.britto*"
-confere "mostra as 10 skills" diz "Skills instaladas: 10"
+confere "mostra as 13 skills" diz "Skills instaladas: 13"
 confere "mostra o que cada skill faz" diz "roteiros, legendas e textos que vendem"
+confere "Britto é o estrategista, com a skill dele e o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[0]; assert b["title"]=="Estrategista de Expansão Comercial" and b["skills"][0].endswith("/expansao-comercial") and all("- "+x["name"]+":" in b["description"] for x in a[1:]) and "- Britto" not in b["description"]' "$(Z)"
 confere "diz onde importar" diz "Configurações do servidor › Importar"
 confere "nada de texto para colar" [ ! -e "$H/Documents/OpenBot - montar meu time.txt" ]
 confere "programa da skill continua executável" python3 -I -c 'import sys,zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).getinfo("agents/copywriter/skills/vsl-wizard/scripts/x.sh").external_attr>>16 & 0o111 else 1)' "$(Z)"
@@ -86,7 +87,7 @@ confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
 confere "e não manda importar" nega diz "Importar"
 confere "diz que o time já está lá" diz "o time já está no OpenBot"
 roda --status
-confere "--status mostra skills e time" eval 'diz "Skills instaladas: 10" && diz "Time no OpenBot: Britto"'
+confere "--status mostra skills e time" eval 'diz "Skills instaladas: 13" && diz "Time no OpenBot: Britto"'
 
 echo meu > "$(Z)"; tudo
 confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".antes-britto-*
@@ -96,7 +97,7 @@ casa; roda --so openbot
 confere "termina bem" [ "$RC" = 0 ]
 confere "Britto e Web Designer" [ "$(agentes)" = "britto web-designer" ]
 confere "regras do OpenBot" regras "$(Z)"
-confere "diz quais faltam" diz "ainda sem: viral-copy-wizard"
+confere "diz quais faltam" diz "ainda sem: expansao-comercial"
 
 mkdir -p "$T/ws/.agents/skills/site-trackeado"; banco
 python3 -I - "$H/.config/OpenBot/openbot.db" "$T/ws" <<'PY'
@@ -104,7 +105,7 @@ import json, sqlite3, sys
 b = sqlite3.connect(sys.argv[1]); b.execute("insert into projection_agents values (?)", (json.dumps({"name": "Web Designer", "workspacePath": sys.argv[2]}),)); b.commit()
 PY
 tudo
-confere "comprou depois: mostra as skills que faltam ao agente antigo" diz 'Web Designer: "Instale em você as skills de ~/.agents/skills: funil-wizard, design-wizard"'
+confere "comprou depois: mostra as skills que faltam ao agente antigo" diz 'Web Designer: "Instale em você as skills de ~/.agents/skills: funil-wizard, design-wizard, primeiros-passos"'
 
 echo "4. Banco do OpenBot ilegível e computador sem OpenBot"
 casa; mkdir -p "$H/.config/OpenBot"; echo lixo > "$H/.config/OpenBot/openbot.db"; tudo

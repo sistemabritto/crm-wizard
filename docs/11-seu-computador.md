@@ -6,10 +6,21 @@ Com o seu usuário normal, uma linha só (o `wget` já vem no Ubuntu):
 ```bash
 wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
 ```
-O comando é igual para todo mundo. Ele pergunta, em ordem:
+O comando é igual para todo mundo e abre um **menu**: setas para escolher, Enter para abrir, `/` para buscar, `q` para sair (o mouse também funciona). A bolinha ao lado mostra o que já está pronto. Para voltar a ele depois, abra um terminal e digite `britto`.
+
+| No menu | O que faz |
+|---|---|
+| **Instalar tudo** | o caminho completo, com as perguntas abaixo |
+| **Já comprei: ativar** | instala as skills pagas com a sua chave (`BRITTO-…`) ou a senha que recebeu |
+| **Pedir algo à IA** | você escreve o que quer e a sua IA abre já no papel do Britto, com as skills |
+| **Falar com meu time** | escolhe com quem falar: Copywriter, Social Media, Gestor de Tráfego… |
+| **Deixar o time no jeito** | o time se apresenta, mostra o que sabe fazer e liga suas contas com você, uma por vez |
+| **Ligar na minha VPS** | acha e liga o CRM, o Postiz e o OpenReply |
+
+**Instalar tudo** pergunta, em ordem:
 
 1. **Programas:** Enter instala todos, pelos instaladores oficiais.
-2. **Senha das skills pagas:** digite a senha que recebeu na compra (não aparece na tela) e ele baixa e instala as 9 skills pagas. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
+2. **Chave ou senha das skills pagas:** digite a que recebeu na compra (não aparece na tela) e ele baixa e instala as skills pagas. A chave serve em até 2 computadores e atualiza as skills sozinha, uma vez por semana. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
 3. **Domínio do negócio** (ex.: `seudominio.com.br`): ele acha sozinho o CRM, o Postiz e o OpenReply que existirem ali. Ainda sem VPS? Enter e tudo fica pronto só no computador.
 4. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
 
@@ -21,18 +32,18 @@ O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma ve
 
 1. Clique no nome do computador, no alto da barra lateral › **Configurações do servidor** › **Importar** › **Grok Bot** (é o formato do arquivo; pule os passos 1 e 2 da tela).
 2. **Escolher arquivo de exportação** › `time-britto-openbot.zip` › confira e clique em **Importar**.
-3. Mande um oi para o **Britto**: ele apresenta o time e pergunta sobre o seu negócio.
+3. Mande um oi para o **Britto**: ele faz o diagnóstico do seu comercial e comanda o time.
 
 | Agente | Faz | Skills |
 |---|---|---|
-| Britto | entende o pedido e chama o especialista | as do time |
+| Britto, Estrategista de Expansão Comercial | acha o que trava a venda, monta o plano de 30 dias, cuida do CRM e comanda o time | expansao-comercial, crm-relacionamento, funil |
 | Copywriter | roteiros, legendas, anúncios, vídeo de vendas | viral-copy, vsl |
 | Social Media | calendário, carrosséis, agendamento | postiz, slides, design |
 | Editor de Vídeo | Reels e anúncios a partir do que você grava | reels-mix, vsl |
 | Web Designer | sites, páginas de venda, funis | site-trackeado, funil, design |
 | Gestor de Tráfego | anúncios na Meta e medição das vendas | meta-ads, rastreamento |
 
-Sem as skills pagas, vêm Britto e Web Designer. Depois, rode o comando com a senha e importe de novo: o arquivo traz só quem falta, e o final da tela mostra a frase que dá as skills novas a quem já estava lá. Nenhum agente publica, envia ou gasta sem o seu sim, e nenhuma rotina roda sozinha. As skills de cada um aparecem em **Habilidades**, nas configurações do agente. O `.zip` leva skills pagas: não repasse.
+Na primeira conversa cada agente segue a skill `primeiros-passos`: se apresenta, mostra o que já faz e o que falta ligar, e personaliza tudo com você. Sem as skills pagas, vêm Britto e Web Designer. Depois, ative a compra no menu e importe de novo: o arquivo traz só quem falta, e o final da tela mostra a frase que dá as skills novas a quem já estava lá. Nenhum agente publica, envia ou gasta sem o seu sim, e nenhuma rotina roda sozinha. As skills de cada um aparecem em **Habilidades**, nas configurações do agente. O `.zip` leva skills pagas: não repasse.
 
 ## Conexões
 
@@ -46,7 +57,7 @@ Sem as skills pagas, vêm Britto e Web Designer. Depois, rode o comando com a se
 
 **OpenBot e as conexões:** com a VPS no ar, o comando mostra um pedido pronto para colar num agente. As chaves entram em **Marketplace › Apps**, nunca no chat.
 
-**Rodar de novo** é seguro: programa instalado e conexão existente são mantidos, e cada arquivo alterado ganha uma cópia `.antes-britto-<data>`. Opções para quem quiser automatizar: `--dominio`, `--skills`, `--so "claude codex"`, `--conectar`, `--status` e, para endereços fora do padrão, `--crm`, `--postiz`, `--openreply`.
+**Rodar de novo** é seguro: programa instalado e conexão existente são mantidos, e cada arquivo alterado ganha uma cópia `.antes-britto-<data>`. Opções para quem quiser automatizar: `--tudo` (sem menu), `--atualizar`, `--dominio`, `--skills`, `--so "claude codex"`, `--conectar`, `--status` e, para endereços fora do padrão, `--crm`, `--postiz`, `--openreply`.
 
 ## Qual versão do Codex ele instala
 

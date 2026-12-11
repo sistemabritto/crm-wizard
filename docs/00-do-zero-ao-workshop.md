@@ -11,7 +11,7 @@ Roteiro para sair de uma VPS vazia e chegar com o CRM pronto para ligar a IA. No
 sudo -i
 bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 ```
-Tenha à mão: domínio, e-mail para o certificado, nome do negócio e os dados do administrador. O SMTP pode ser pulado com Enter. Se algo parar no meio, rode o mesmo comando de novo: ele continua de onde parou.
+No menu que abre, dê Enter em **Instalar ou continuar**. Tenha à mão: domínio, e-mail para o certificado, nome do negócio e os dados do administrador. O SMTP pode ser pulado com Enter. Se algo parar no meio, rode o mesmo comando de novo: ele continua de onde parou.
 
 **3. Conferir**
 - `britto-wizard status`: todos os serviços completos (1/1).
