@@ -14,14 +14,14 @@ LETRAS = ("█▀▄ █▀▄ ▀█▀ ▀█▀ ▀█▀ █▀█", "█▀
 # (grupo, [(id, título, explicação, estado que mostra, pergunta)])
 COMPUTADOR = [
     ("COMEÇAR", [
-        ("tudo", "Instalar tudo", "O caminho completo: programas, skills, conexões e o seu time de agentes.\n\nPode repetir quando quiser. O que já está pronto fica como está.", "", ""),
+        ("tudo", "Instalar tudo", "O caminho completo: programas, skills, conexões e o seu time de agentes (no grátis, o Radar).\n\nPode repetir quando quiser. O que já está pronto fica como está.", "", ""),
         ("chave", "Já comprei: ativar", "Cole a chave da compra (começa com BRITTO-) ou digite a senha que você recebeu.\n\nAs skills pagas entram na hora. O que você digita não aparece na tela.", "skills", ""),
         ("comprar", "Comprar por Pix", "Mostra o preço de hoje e o QR code aqui mesmo.\n\nPagou, a chave chega sozinha e as skills são instaladas. Quem já comprou antes paga o preço de atualização.", "", ""),
     ]),
     ("MEU TIME", [
-        ("time", "Falar com meu time", "Escolha com quem conversar: Britto, Copywriter, Social Media, Web Designer…\n\nAbre a IA que você já tem neste computador, com o papel e as skills daquele agente. Não precisa do OpenBot.", "ia", ""),
-        ("pedir", "Pedir algo à IA", "Escreva o que você precisa, do seu jeito.\n\nO Britto entende o pedido, usa a skill certa e pergunta só o que faltar.\n\nEx.: o que eu faço hoje para vender mais?", "ia", "O que você precisa?"),
-        ("preparar", "Deixar o time no jeito", "O time se apresenta, diz o que já consegue fazer e o que falta ligar. Depois conecta uma coisa por vez, junto com você.\n\nÉ a primeira coisa a fazer depois de instalar.", "ia", ""),
+        ("time", "Falar com meu time", "Escolha com quem conversar. O Radar é grátis e ajuda a começar; o Britto e os especialistas vêm com o pacote pago.\n\nAbre a IA que você já tem neste computador, com o papel e as skills daquele agente. Não precisa do OpenBot.", "ia", ""),
+        ("pedir", "Pedir algo à IA", "Escreva o que você precisa, do seu jeito.\n\nO Radar (ou o Britto, para quem tem o pacote) entende o pedido e pergunta só o que faltar.\n\nEx.: o que eu faço hoje para vender mais?", "ia", "O que você precisa?"),
+        ("preparar", "Deixar o time no jeito", "No grátis, o Radar descobre com você o que vender, para quem e o que fazer hoje. Com o pacote, o Britto apresenta o time e liga uma conta por vez.\n\nÉ a primeira coisa a fazer depois de instalar.", "ia", ""),
         ("openbot", "Levar o time ao OpenBot", "Monta o arquivo com os agentes e as skills e mostra onde importar.", "time", ""),
     ]),
     ("CONEXÕES", [

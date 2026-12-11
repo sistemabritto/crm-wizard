@@ -5,7 +5,7 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$RAIZ/britto-local}; ER
 certo() { echo "  ✔ $1"; }; ruim() { echo "  ✘ $1"; ERROS=$((ERROS + 1)); }
 confere() { local d=$1; shift; if "$@" >/dev/null 2>&1; then certo "$d"; else ruim "$d"; fi; }
 nega() { ! "$@"; }
-PAGAS="expansao-comercial crm-relacionamento viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
+PAGAS="expansao-comercial viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
 
 casa() {
   [ -z "${T:-}" ] || rm -rf "$T"
@@ -18,7 +18,7 @@ casa() {
   printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
   cat > "$H/.local/bin/git" <<SH
 #!/bin/bash
-case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "$RAIZ/skills/radar-de-mercado" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
 SH
   printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" "$H/.local/bin/systemctl" >/dev/null; chmod +x "$H"/.local/bin/*
 }
@@ -64,13 +64,15 @@ PY
 echo "1. Computador novo, com as skills pagas"
 casa; tudo
 confere "termina bem" [ "$RC" = 0 ]
-confere "6 agentes no arquivo" [ "$(agentes)" = "britto copywriter social-media editor-de-video web-designer gestor-de-trafego" ]
+confere "7 agentes no arquivo, o Radar primeiro" [ "$(agentes)" = "radar britto copywriter social-media editor-de-video web-designer gestor-de-trafego" ]
 confere "o arquivo segue as regras do OpenBot" regras "$(Z)"
 confere "só o dono lê o arquivo" [ "$(stat -c %a "$(Z)")" = 600 ]
 confere "sem sobra de arquivo temporário" nega compgen -G "$H/Downloads/.britto*"
 confere "mostra as 13 skills" diz "Skills instaladas: 13"
 confere "mostra o que cada skill faz" diz "roteiros, legendas e textos que vendem"
-confere "Britto é o estrategista, com a skill dele e o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[0]; assert b["title"]=="Estrategista de Expansão Comercial" and b["skills"][0].endswith("/expansao-comercial") and all("- "+x["name"]+":" in b["description"] for x in a[1:]) and "- Britto" not in b["description"]' "$(Z)"
+confere "Britto é o estrategista, com a skill dele e o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[1]; assert b["title"]=="Estrategista de Expansão Comercial" and b["skills"][0].endswith("/expansao-comercial") and all("- "+x["name"]+":" in b["description"] for x in a if x is not b) and "- Britto" not in b["description"]' "$(Z)"
+confere "o Radar não recebe as regras dos outros" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; d=a[0]["description"]; assert "primeiros-passos" not in d and d.count("radar-de-mercado")==2 and all("siga a skill primeiros-passos" in x["description"] for x in a[1:])' "$(Z)"
+confere "com o time pago, quem recebe é o Britto" diz "mande um oi para o Britto"
 confere "diz onde importar" diz "Configurações do servidor › Importar"
 confere "nada de texto para colar" [ ! -e "$H/Documents/OpenBot - montar meu time.txt" ]
 confere "programa da skill continua executável" python3 -I -c 'import sys,zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).getinfo("agents/copywriter/skills/vsl-wizard/scripts/x.sh").external_attr>>16 & 0o111 else 1)' "$(Z)"
@@ -80,14 +82,14 @@ confere "resto da skill intacto" grep -qxF 'texto: não mexer #aqui' "$H/.agents
 echo "2. Rodar de novo"
 tudo
 confere "não troca skill igual" [ ! -e "$H/.agents/skills-antes-britto" ]
-banco Britto copywriter "Social Media"; tudo
+banco Radar Britto copywriter "Social Media"; tudo
 confere "só entra quem falta" [ "$(agentes)" = "editor-de-video web-designer gestor-de-trafego" ]
 banco "Editor de Vídeo" "Web Designer" "Gestor de Tráfego"; tudo
 confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
 confere "e não manda importar" nega diz "Importar"
 confere "diz que o time já está lá" diz "o time já está no OpenBot"
 roda --status
-confere "--status mostra skills e time" eval 'diz "Skills instaladas: 13" && diz "Time no OpenBot: Britto"'
+confere "--status mostra skills e time" eval 'diz "Skills instaladas: 13" && diz "Time no OpenBot: Radar, Britto"'
 
 echo meu > "$(Z)"; tudo
 confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".antes-britto-*
@@ -95,7 +97,15 @@ confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".ant
 echo "3. Só as grátis"
 casa; roda --so openbot
 confere "termina bem" [ "$RC" = 0 ]
-confere "Britto e Web Designer" [ "$(agentes)" = "britto web-designer" ]
+confere "só o Radar" [ "$(agentes)" = radar ]
+confere "só com a skill dele" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"][0]; assert a["skills"]==["agents/radar/skills/radar-de-mercado"]' "$(Z)"
+confere "fala com o Radar, e fala no singular" eval 'diz "mande um oi para o Radar" && diz "Time montado: 1 agente, já"'
+confere "o CRM não aparece como faltando" nega diz crm-relacionamento
+mv "$(Z)" "$T/gratis.zip"; tudo
+confere "comprou sem ter importado: vem o time todo" [ "$(agentes | wc -w)" = 7 ]
+casa; banco Britto "Web Designer"; roda --so openbot
+confere "quem já tinha o Britto grátis ganha só o Radar" [ "$(agentes)" = radar ]
+casa; roda --so openbot
 confere "regras do OpenBot" regras "$(Z)"
 confere "diz quais faltam" diz "ainda sem: expansao-comercial"
 
@@ -107,13 +117,16 @@ PY
 tudo
 confere "comprou depois: mostra as skills que faltam ao agente antigo" diz 'Web Designer: "Instale em você as skills de ~/.agents/skills: funil-wizard, design-wizard, primeiros-passos"'
 
+mkdir -p "$H/.agents/skills/crm-relacionamento"; printf -- '---\nname: crm-relacionamento\ndescription: x\n---\n' > "$H/.agents/skills/crm-relacionamento/SKILL.md"; roda --status
+confere "quem já tem a skill do CRM continua vendo" diz "crm-relacionamento"
+
 echo "4. Banco do OpenBot ilegível e computador sem OpenBot"
 casa; mkdir -p "$H/.config/OpenBot"; echo lixo > "$H/.config/OpenBot/openbot.db"; tudo
-confere "banco estranho: monta o time inteiro" [ "$(agentes | wc -w)" = 6 ]
+confere "banco estranho: monta o time inteiro" [ "$(agentes | wc -w)" = 7 ]
 confere "avisa que não deu para ver" diz "não consegui ver quem já está"
 confere "e não mexe nele" [ "$(cat "$H/.config/OpenBot/openbot.db")" = lixo ]
 casa; mkdir -p "$H/.agents/skills/viral-copy-wizard"; echo "sem cabeçalho" > "$T/p/skills/viral-copy-wizard/SKILL.md"; (cd "$T/p" && python3 -I -m zipfile -c "$T/pacote.zip" skills); tudo
-confere "skill estragada fica fora e o resto segue" eval '[ "$(agentes | wc -w)" = 6 ] && diz "viral-copy-wizard ficou fora" && regras "$(Z)"'
+confere "skill estragada fica fora e o resto segue" eval '[ "$(agentes | wc -w)" = 7 ] && diz "viral-copy-wizard ficou fora" && regras "$(Z)"'
 casa; rm "$H"/Applications/*; roda --conectar
 confere "sem OpenBot não cria arquivo" [ ! -e "$(Z)" ]
 

@@ -472,9 +472,9 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "não achei nada do Britto Wizard em $d (a VPS já está instalada e com o DNS apontado?)"; return 1; }
 }
 
-SKILLS_BRITTO="primeiros-passos|o time se apresenta e se configura com você
+SKILLS_BRITTO="radar-de-mercado|descobrir o que vender, para quem e por onde começar
+primeiros-passos|o time se apresenta e se configura com você
 expansao-comercial|achar o que trava a venda e montar o plano
-crm-relacionamento|cuidar do CRM e não perder cliente
 site-trackeado|páginas e sites com rastreamento de venda
 viral-copy-wizard|roteiros, legendas e textos que vendem
 vsl-wizard|vídeo de vendas e anúncio em vídeo
@@ -485,12 +485,15 @@ postiz-wizard|agendar posts nas redes sociais
 funil-wizard|funil de venda do começo ao fim
 meta-ads-traffic-manager|anúncios no Facebook e Instagram
 rastreamento-avancado|medir de onde vem cada venda"
+skills_britto() { # a do CRM é de outra etapa: só conta para quem já tem
+  echo "$SKILLS_BRITTO"; [ ! -f "$HOME/.agents/skills/crm-relacionamento/SKILL.md" ] || echo "crm-relacionamento|cuidar do CRM e não perder cliente"
+}
 
 listar_skills() {
   local n d tenho=() falta=""
   while IFS='|' read -r n d; do
     if [ -f "$HOME/.agents/skills/$n/SKILL.md" ]; then tenho+=("$(printf '%-26s %s' "$n" "$d")"); else falta+="${falta:+, }$n"; fi
-  done <<<"$SKILLS_BRITTO"
+  done < <(skills_britto)
   [ ${#tenho[@]} = 0 ] || ok "Skills instaladas: ${#tenho[@]}"
   for n in "${tenho[@]}"; do echo "      $n"; done
   [ -z "$falta" ] || echo -e "  ${c}– ainda sem: $falta (as pagas precisam da chave ou senha da compra)${z}"
@@ -686,7 +689,23 @@ Regras de sempre:
 - Nunca peça senha ou chave no chat.
 - Abra e siga a skill do assunto."""
 
-TIME = [  # chave, nome, título, skills, instruções (com as regras, até 2.000 letras). O primeiro coordena e sempre entra.
+TIME = [  # chave, nome, título, skills, instruções (com as regras, até 2.000 letras). Quem entra: veja "prontos".
+ ("radar", "Radar", "Diagnóstico e posicionamento", ["radar-de-mercado"],
+  """Você é o Radar, meu guia de começo. Eu não sei por onde começar: você descobre comigo o que vender, para quem e o que fazer primeiro.
+
+O que eu recebo de você:
+- Retrato do meu negócio: quem eu ajudo, o problema e a promessa para testar.
+- O que mais trava hoje.
+- Uma ação para fazer ainda hoje.
+- O mapa do que dá para fazer depois.
+
+Como você trabalha:
+1. Siga a skill radar-de-mercado, uma pergunta por vez.
+2. Faça a pesquisa e as listas; eu só corrijo e escolho.
+3. Guarde o andamento e retome de onde paramos.
+4. Não me empurre compra: diga uma vez o que ajudaria e por quê.
+
+Na primeira conversa, apresente-se em duas linhas e faça a primeira pergunta."""),
  ("britto", "Britto", "Estrategista de Expansão Comercial", ["expansao-comercial", "crm-relacionamento", "funil-wizard"],
   """Você é o Britto, meu Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e comanda o time até ela sair do papel.
 
@@ -698,7 +717,7 @@ O que eu recebo de você:
 
 Como você trabalha:
 1. Vender mais, crescer ou "o que eu faço agora?": siga a skill expansao-comercial.
-2. CRM, cliente, retorno ou "quem eu chamo hoje?": siga a skill crm-relacionamento.
+2. CRM, cliente, retorno ou "quem eu chamo hoje?": siga a skill crm-relacionamento. Sem ela instalada, diga que o CRM é uma etapa à parte.
 3. Passe cada tarefa ao especialista com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
 4. Pedido de uma área só vai direto ao especialista, sem diagnóstico.
 
@@ -780,7 +799,7 @@ Como você trabalha:
 
 Exemplos: "qual anúncio gasta à toa?", "quero anunciar com R$ 20 por dia"."""),
 ]
-CHEFE = TIME[0][0]
+GUIA, CHEFE = "radar", "britto"   # o Radar é o começo de todos, grátis; o Britto coordena o time pago
 
 existem, lidos = {}, True   # nome -> pasta do agente
 try:
@@ -792,7 +811,16 @@ except (sqlite3.Error, ValueError, AttributeError):
     lidos = not os.path.exists(banco)   # OpenBot nunca aberto é normal; banco ilegível merece aviso
 
 COMUM = "primeiros-passos"   # todo agente leva, mas sozinha não coloca ninguém no time
-for t in TIME: t[3].append(COMUM)
+for t in TIME:
+    if t[0] != GUIA: t[3].append(COMUM)   # o Radar já começa pela skill dele
+GRATIS = {COMUM, "radar-de-mercado", "site-trackeado", "crm-relacionamento"}   # também não colocam especialista no time: ele vem com as pagas
+
+def instrucoes(t):
+    d = (t[4] % (roster or "- ainda só você") if t[0] == CHEFE else t[4]) + REGRAS
+    if t[0] == GUIA:
+        d = d.replace("- Na primeira conversa, siga a skill primeiros-passos.\n", "")
+        d = d.replace("Se não existir, pergunte o que vendo, para quem, por quanto e por que me escolhem, e salve lá.", "Se não existir, descubra comigo pela skill radar-de-mercado e salve lá.")
+    return d
 
 if modo == "no-openbot":
     print(", ".join(t[1] for t in TIME if t[1].lower() in existem)); sys.exit()
@@ -825,7 +853,7 @@ for t in TIME:
             skills[x] = arquivos(x)
             if skills[x] is None and os.path.isdir(os.path.join(pasta, x)): faltou.append(x)
 prontos = [(t, [x for x in t[3] or [] if skills[x]]) for t in TIME]
-prontos = [(t, sk) for t, sk in prontos if t[0] == CHEFE or set(sk) - {COMUM}]
+prontos = [(t, sk) for t, sk in prontos if set(sk) - GRATIS or (t[0] == GUIA and sk)]
 roster = "\n".join("- %s: %s" % (t[1], t[2]) for t, sk in prontos if t[0] != CHEFE)
 if modo == "pessoas":
     for t, sk in prontos: print("%s|%s|%s" % (t[0], t[1], t[2]))
@@ -833,12 +861,11 @@ if modo == "pessoas":
 if modo == "persona":
     for t, sk in prontos:
         if t[0] == saida:
-            d = (t[4] % (roster or "- ainda só você") if t[0] == CHEFE else t[4]) + REGRAS
-            print(d.replace("na pasta compartilhada do OpenBot (Shared)", "na pasta ~/Britto"))
-            print("\nVocê está no terminal do computador da pessoa, sem OpenBot. Trabalhe na pasta ~/Britto. Os colegas não estão nesta conversa: faça você mesmo a parte deles, com a skill certa de ~/.agents/skills, ou diga com quem falar no menu.")
+            print(instrucoes(t).replace("na pasta compartilhada do OpenBot (Shared)", "na pasta ~/Britto"))
+            print("\nVocê está no terminal do computador da pessoa, sem OpenBot. Trabalhe na pasta ~/Britto." + ("" if t[0] == GUIA else " Os colegas não estão nesta conversa: faça você mesmo a parte deles, com a skill certa de ~/.agents/skills, ou diga com quem falar no menu."))
             sys.exit()
     sys.exit(4)
-if not roster: sys.exit(4)
+if not prontos: sys.exit(4)
 novos = [(t, sk) for t, sk in prontos if t[1].lower() not in existem]
 for x in faltou: print("a skill %s ficou fora do time (formato que o OpenBot não aceita)" % x, file=sys.stderr)
 def meu(f):   # este .zip foi feito por aqui?
@@ -853,7 +880,7 @@ if not lidos: print("não consegui ver quem já está no OpenBot; se ele avisar 
 
 manifesto = {"format": "openbot-agent-import", "version": 1,
   "source": {"app": "britto-wizard", "exportedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-  "agents": [{"key": t[0], "name": t[1], "title": t[2], "description": (t[4] % roster if t[0] == CHEFE else t[4]) + REGRAS, "avatar": None,
+  "agents": [{"key": t[0], "name": t[1], "title": t[2], "description": instrucoes(t), "avatar": None,
               "skills": ["agents/%s/skills/%s" % (t[0], x) for x in sk], "routines": [], "memories": [], "files": None} for t, sk in novos],
   "channels": []}
 fd, tmp = tempfile.mkstemp(prefix=".britto.", dir=os.path.dirname(saida))   # nasce 600: leva skills pagas
@@ -871,6 +898,10 @@ for t, sk in novos: print("%-18s %s" % (t[1], t[2]))
 PY
 }
 
+chefe() { # com quem a pessoa fala primeiro: o Britto, se o time pago está aqui; senão, o Radar
+  if time_openbot pessoas 2>/dev/null | grep '^britto|' >/dev/null; then echo britto; else echo radar; fi
+}
+
 TIME_NOVO="" TIME_PRONTO=""
 passo_agentes() {
   local rc l
@@ -878,7 +909,7 @@ passo_agentes() {
   echo; info "Time de agentes do OpenBot"
   mkdir -p "$BAIXADOS"; l=$(time_openbot zip "$TIME_ZIP"); rc=$?
   case $rc in
-    0) TIME_NOVO=$(grep -c . <<<"$l"); ok "Time montado: $TIME_NOVO agentes, já com as skills"
+    0) TIME_NOVO=$(grep -c . <<<"$l"); ok "Time montado: $TIME_NOVO agente$([ "$TIME_NOVO" = 1 ] || echo s), já com as skills"
        while IFS= read -r l; do echo "      $l"; done <<<"$l" ;;
     3) TIME_PRONTO=1; ok "o time já está no OpenBot: $(time_openbot no-openbot)" ;;
     4) aviso "sem as skills do Britto Wizard, não há time para montar" ;;   # o motivo já apareceu na instalação das skills
@@ -887,7 +918,8 @@ passo_agentes() {
 }
 
 final() { # só o que a pessoa precisa fazer, em ordem
-  local p i=1 x
+  local p i=1 x quem=Radar
+  [ "$(chefe)" = radar ] || quem=Britto
   echo -e "\n  ${v}AGORA É COM VOCÊ${z}"
   if [ -n "$TIME_NOVO" ]; then
     echo -e "\n  ${a}$i. Coloque o time no OpenBot (uma vez só)${z}"; i=$((i + 1))
@@ -895,10 +927,10 @@ final() { # só o que a pessoa precisa fazer, em ordem
     echo "     b) Clique no nome do computador, no alto da barra lateral › Configurações do servidor › Importar › Grok Bot"
     echo -e "        ${c}(a tela fala em Grok Bot porque é esse o formato do arquivo; pule os passos 1 e 2)${z}"
     echo "     c) Escolher arquivo de exportação: $(curto "$TIME_ZIP")"
-    echo "     d) Clique em Importar e mande um oi para o Britto"
+    echo "     d) Clique em Importar e mande um oi para o $quem"
     echo -e "        ${c}(as skills de cada um ficam em Habilidades, nas configurações do agente)${z}"
   elif [ -n "$TIME_PRONTO" ]; then
-    echo -e "\n  ${a}$i. Abra o OpenBot e fale com o Britto${z}"; i=$((i + 1))
+    echo -e "\n  ${a}$i. Abra o OpenBot e fale com o $quem${z}"; i=$((i + 1))
   fi
   x=""; ! tem openbot || x=$(time_openbot sem-skill 2>/dev/null)
   if [ -n "$x" ]; then
@@ -974,7 +1006,7 @@ ia_qual() { # a IA que já tem conta ligada; senão, a primeira instalada
 conversar() { # conversar CHAVE "mensagem": abre a IA com o papel do agente
   local ia papel
   ia=$(ia_qual) || { aviso "nenhuma IA instalada ainda: escolha Programas de IA no menu"; return 1; }
-  papel=$(time_openbot persona "$1") || { aviso "esse agente precisa das skills pagas"; return 1; }
+  papel=$(time_openbot persona "$1") || { if [ "$1" = radar ]; then aviso 'falta a skill do Radar: escolha "Atualizar as skills" no menu'; else aviso "esse agente precisa das skills pagas"; fi; return 1; }
   mkdir -p "$HOME/Britto" && cd "$HOME/Britto" || return 1
   info "abrindo o $(nome "$ia") na pasta ~/Britto"
   ia_entrou "$ia" || [ "$ia" = cursor ] || info "na primeira vez ele pede para você entrar na sua conta"
@@ -1059,8 +1091,8 @@ fazer() { # fazer item "texto": roda num subshell, para um erro voltar ao menu e
     conectar)  passo_conexoes; final; terminar ;;
     openbot)   if tem openbot; then passo_agentes; final; terminar; else aviso "o OpenBot não está instalado: escolha Programas de IA no menu"; fi ;;
     status)    situacao ;;
-    preparar)  conversar britto "Vamos deixar o time no jeito. Siga a skill primeiros-passos do começo." ;;
-    pedir)     conversar britto "$2" ;;
+    preparar)  if [ "$(chefe)" = britto ]; then conversar britto "Vamos deixar o time no jeito. Siga a skill primeiros-passos do começo."; else conversar radar "Vamos começar. Siga a skill radar-de-mercado do começo."; fi ;;
+    pedir)     conversar "$(chefe)" "$2" ;;
     time:*)    conversar "${1#time:}" "Oi! Quem é você e o que dá para fazer hoje?" ;;
   esac
 }
@@ -1069,8 +1101,8 @@ estado_menu() { # uma linha "chave=sinal:texto" por item
   local p n=0 s=0 l ia
   for p in $PROGS; do ! tem "$p" || n=$((n + 1)); done
   case $n in 0) l=falta ;; 6) l=ok ;; *) l=meio ;; esac; echo "programas=$l:$n de 6 instalados"
-  while IFS='|' read -r p _; do [ ! -f "$HOME/.agents/skills/$p/SKILL.md" ] || s=$((s + 1)); done <<<"$SKILLS_BRITTO"
-  n=$(grep -c . <<<"$SKILLS_BRITTO"); if [ "$s" = 0 ]; then l=falta; elif [ "$s" = "$n" ]; then l=ok; else l=meio; fi
+  while IFS='|' read -r p _; do [ ! -f "$HOME/.agents/skills/$p/SKILL.md" ] || s=$((s + 1)); done < <(skills_britto)
+  n=$(skills_britto | grep -c .); if [ "$s" = 0 ]; then l=falta; elif [ "$s" = "$n" ]; then l=ok; else l=meio; fi
   echo "skills=$l:$s de $n skills instaladas"
   if ia=$(ia_qual); then if ia_entrou "$ia"; then echo "ia=ok:usa o $(nome "$ia")"; else echo "ia=meio:usa o $(nome "$ia"), falta entrar na conta"; fi; else echo "ia=falta:nenhuma IA instalada ainda"; fi
   if [ -f "$CHAVES" ] || grep -qs '"crm"' "$HOME/.claude.json" "$HOME/.cursor/mcp.json" || grep -qs '^\[mcp_servers.crm\]' "$HOME/.codex/config.toml"; then echo "conexoes=ok:já ligado"; else echo "conexoes=falta:nada ligado ainda"; fi
@@ -1089,7 +1121,7 @@ abrir_menu() { # 2 = não deu para mostrar o menu
     { read -r id; read -r txt; } < "$d/s"; ult=$id
     if [ "$id" = time ]; then
       op=(); while IFS= read -r l; do op+=(--opcao "$l"); done < <(time_openbot pessoas 2>/dev/null)
-      [ ${#op[@]} -gt 0 ] || op=(--opcao "britto|Britto|Estrategista de Expansão Comercial")
+      [ ${#op[@]} -gt 0 ] || op=(--opcao "radar|Radar|Diagnóstico e posicionamento")
       python3 -I "$m" time --saida "$d/s" "${op[@]}" || continue
       read -r id < "$d/s"; id="time:$id"
     fi
