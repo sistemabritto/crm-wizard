@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Skills e time do OpenBot pelo britto-local, com tudo de mentira (nada é baixado, nenhuma conta): bash tests/computador-time.sh
+set -uo pipefail
+RAIZ=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$RAIZ/britto-local}; ERROS=0
+certo() { echo "  ✔ $1"; }; ruim() { echo "  ✘ $1"; ERROS=$((ERROS + 1)); }
+confere() { local d=$1; shift; if "$@" >/dev/null 2>&1; then certo "$d"; else ruim "$d"; fi; }
+nega() { ! "$@"; }
+PAGAS="viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
+
+casa() {
+  [ -z "${T:-}" ] || rm -rf "$T"
+  T=$(mktemp -d); H="$T/casa"; mkdir -p "$H/.local/bin" "$H/Downloads" "$H/Applications" "$T/p/skills"
+  printf '#!/bin/sh\nexit 0\n' > "$H/Applications/OpenBot-1-x86_64.AppImage"; chmod +x "$H/Applications/OpenBot-1-x86_64.AppImage"
+  for x in $PAGAS; do mkdir -p "$T/p/skills/$x"; printf -- '---\nname: %s\ndescription: Faz isto: aquilo, cor #0a0a0a e "aspas".\n---\ntexto: não mexer #aqui\n' "$x" > "$T/p/skills/$x/SKILL.md"; done
+  mkdir -p "$T/p/skills/vsl-wizard/scripts"; printf '#!/bin/sh\n' > "$T/p/skills/vsl-wizard/scripts/x.sh"; chmod +x "$T/p/skills/vsl-wizard/scripts/x.sh"
+  echo segredo > "$T/p/skills/vsl-wizard/.env"; echo x > "$T/p/skills/vsl-wizard/velho.zip"; ln -s /etc/hostname "$T/lnk"
+  (cd "$T/p" && python3 -I -m zipfile -c "$T/pacote.zip" skills)
+  printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
+  cat > "$H/.local/bin/git" <<SH
+#!/bin/bash
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
+SH
+  printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" >/dev/null; chmod +x "$H"/.local/bin/*
+}
+roda() { env -i HOME="$H" PATH="/usr/bin:/bin" LANG=C.UTF-8 SHELL=/bin/bash bash "$SCRIPT" "$@" </dev/null > "$T/saida" 2>&1; RC=$?; }
+tudo() { roda --so openbot --skills "$T/pacote.zip"; }
+Z() { echo "$H/Downloads/time-britto-openbot.zip"; }
+diz() { grep -qF -- "$1" "$T/saida"; }
+agentes() { python3 -I -c 'import json,sys,zipfile; print(" ".join(a["key"] for a in json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]))' "$(Z)"; }
+banco() { # banco nome...: agentes que "já existem" no OpenBot
+  mkdir -p "$H/.config/OpenBot"; python3 -I - "$H/.config/OpenBot/openbot.db" "$@" <<'PY'
+import json, sqlite3, sys
+b = sqlite3.connect(sys.argv[1]); b.execute("create table if not exists projection_agents (agent_json text)")
+for n in sys.argv[2:]: b.execute("insert into projection_agents values (?)", (json.dumps({"name": n}),))
+b.commit()
+PY
+}
+regras() { # as regras do leitor do OpenBot 0.87 (agent-import-manifest, skill-package), reescritas aqui
+  python3 -I - "$1" <<'PY'
+import json, re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1]); nomes = z.namelist(); m = json.loads(z.read("openbot-import.json"))
+assert m["format"] == "openbot-agent-import" and m["version"] == 1 and m["agents"]
+assert len(set(nomes)) == len(nomes)
+for n in nomes:
+    f = n.split("/")[-1].lower()
+    assert not n.startswith("/") and ".." not in n and not f.startswith(".env") and not re.search(r"private.*key|\.(zip|tar|tgz|gz|7z|rar)$", f), n
+for a in m["agents"]:
+    assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", a["key"])
+    assert 0 < len(a["name"]) <= 80 and len(a["title"]) <= 120 and 0 < len(a["description"]) <= 2000, (a["key"], len(a["description"]))
+    assert not a["routines"] and not a["memories"] and len(a["skills"]) <= 32
+    for s in a["skills"]:
+        assert s.startswith("agents/%s/" % a["key"])
+        t = z.read(s + "/SKILL.md").decode(); c = re.match(r"^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", t)[1]
+        for campo, lim in (("name", 80), ("description", 1024)):
+            v = re.search("^%s: *(.*)$" % campo, c, re.M)[1]
+            if v[0] == '"': v = json.loads(v)
+            elif v[0] not in "'|>": assert ": " not in v and " #" not in v, (s, campo)
+            assert 0 < len(v) <= lim
+        dentro = [i for i in z.infolist() if i.filename.startswith(s + "/")]
+        assert len(dentro) <= 200 and sum(i.file_size for i in dentro) <= 10485760
+PY
+}
+
+echo "1. Computador novo, com as skills pagas"
+casa; tudo
+confere "termina bem" [ "$RC" = 0 ]
+confere "6 agentes no arquivo" [ "$(agentes)" = "britto copywriter social-media editor-de-video web-designer gestor-de-trafego" ]
+confere "o arquivo segue as regras do OpenBot" regras "$(Z)"
+confere "só o dono lê o arquivo" [ "$(stat -c %a "$(Z)")" = 600 ]
+confere "sem sobra de arquivo temporário" nega compgen -G "$H/Downloads/.britto*"
+confere "mostra as 10 skills" diz "Skills instaladas: 10"
+confere "mostra o que cada skill faz" diz "roteiros, legendas e textos que vendem"
+confere "diz onde importar" diz "Configurações do servidor › Importar"
+confere "nada de texto para colar" [ ! -e "$H/Documents/OpenBot - montar meu time.txt" ]
+confere "programa da skill continua executável" python3 -I -c 'import sys,zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).getinfo("agents/copywriter/skills/vsl-wizard/scripts/x.sh").external_attr>>16 & 0o111 else 1)' "$(Z)"
+confere "cabeçalho consertado só onde precisa" grep -qxF 'description: "Faz isto: aquilo, cor #0a0a0a e \"aspas\"."' "$H/.agents/skills/viral-copy-wizard/SKILL.md"
+confere "resto da skill intacto" grep -qxF 'texto: não mexer #aqui' "$H/.agents/skills/viral-copy-wizard/SKILL.md"
+
+echo "2. Rodar de novo"
+tudo
+confere "não troca skill igual" [ ! -e "$H/.agents/skills-antes-britto" ]
+banco Britto copywriter "Social Media"; tudo
+confere "só entra quem falta" [ "$(agentes)" = "editor-de-video web-designer gestor-de-trafego" ]
+banco "Editor de Vídeo" "Web Designer" "Gestor de Tráfego"; tudo
+confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
+confere "e não manda importar" nega diz "Importar"
+confere "diz que o time já está lá" diz "o time já está no OpenBot"
+roda --status
+confere "--status mostra skills e time" eval 'diz "Skills instaladas: 10" && diz "Time no OpenBot: Britto"'
+
+echo meu > "$(Z)"; tudo
+confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".antes-britto-*
+
+echo "3. Só as grátis"
+casa; roda --so openbot
+confere "termina bem" [ "$RC" = 0 ]
+confere "Britto e Web Designer" [ "$(agentes)" = "britto web-designer" ]
+confere "regras do OpenBot" regras "$(Z)"
+confere "diz quais faltam" diz "ainda sem: viral-copy-wizard"
+
+mkdir -p "$T/ws/.agents/skills/site-trackeado"; banco
+python3 -I - "$H/.config/OpenBot/openbot.db" "$T/ws" <<'PY'
+import json, sqlite3, sys
+b = sqlite3.connect(sys.argv[1]); b.execute("insert into projection_agents values (?)", (json.dumps({"name": "Web Designer", "workspacePath": sys.argv[2]}),)); b.commit()
+PY
+tudo
+confere "comprou depois: mostra as skills que faltam ao agente antigo" diz 'Web Designer: "Instale em você as skills de ~/.agents/skills: funil-wizard, design-wizard"'
+
+echo "4. Banco do OpenBot ilegível e computador sem OpenBot"
+casa; mkdir -p "$H/.config/OpenBot"; echo lixo > "$H/.config/OpenBot/openbot.db"; tudo
+confere "banco estranho: monta o time inteiro" [ "$(agentes | wc -w)" = 6 ]
+confere "avisa que não deu para ver" diz "não consegui ver quem já está"
+confere "e não mexe nele" [ "$(cat "$H/.config/OpenBot/openbot.db")" = lixo ]
+casa; mkdir -p "$H/.agents/skills/viral-copy-wizard"; echo "sem cabeçalho" > "$T/p/skills/viral-copy-wizard/SKILL.md"; (cd "$T/p" && python3 -I -m zipfile -c "$T/pacote.zip" skills); tudo
+confere "skill estragada fica fora e o resto segue" eval '[ "$(agentes | wc -w)" = 6 ] && diz "viral-copy-wizard ficou fora" && regras "$(Z)"'
+casa; rm "$H"/Applications/*; roda --conectar
+confere "sem OpenBot não cria arquivo" [ ! -e "$(Z)" ]
+
+rm -rf "$T"; echo; [ "$ERROS" = 0 ] && echo "TUDO CERTO" || { echo "$ERROS erro(s)"; exit 1; }

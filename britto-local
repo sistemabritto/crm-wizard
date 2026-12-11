@@ -3,14 +3,14 @@
 #   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
 # Instala os programas de IA que você escolher, pelos instaladores oficiais, e liga cada um ao seu CRM, Postiz e OpenReply.
 # Sem opções: pergunta a senha das skills pagas (Enter = só as grátis) e o domínio do negócio (Enter = só o computador).
-# No OpenBot, deixa pronto um pedido que cria os agentes de exemplo. Pode rodar de novo. Não roda como root.
+# Para o OpenBot, deixa um arquivo com o time de agentes, já com as skills: é só importar. Pode rodar de novo. Não roda como root.
 # Automação: BRITTO_SENHA_SKILLS no ambiente evita a pergunta da senha (nunca passe a senha como opção: fica no histórico).
 #
 # Opções (nenhuma é necessária):
 #         --dominio seudominio.com.br   --skills pacote.zip ou link https
 #         --crm HOST  --postiz HOST  --openreply HOST   endereços da VPS (saem de: britto-wizard conexoes)
 #         --so "claude codex cursor opencode hermes openbot"   instala só estes, sem perguntar
-#         --conectar   só liga as conexões     --status   mostra a situação
+#         --conectar   só liga as conexões     --status   mostra programas, skills e time
 #
 # Também roda numa linha só, direto do pipe (wget já vem no Ubuntu; o curl o próprio script instala):
 #   wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash
@@ -458,12 +458,49 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { aviso "não achei nada do Britto Wizard em $d (a VPS já está instalada e com o DNS apontado?)"; return 1; }
 }
 
+SKILLS_BRITTO="site-trackeado|páginas e sites com rastreamento de venda
+viral-copy-wizard|roteiros, legendas e textos que vendem
+vsl-wizard|vídeo de vendas e anúncio em vídeo
+slides-wizard|carrosséis e apresentações
+design-wizard|identidade visual e peças da marca
+reels-mix-wizard|muitos Reels a partir de poucos vídeos
+postiz-wizard|agendar posts nas redes sociais
+funil-wizard|funil de venda do começo ao fim
+meta-ads-traffic-manager|anúncios no Facebook e Instagram
+rastreamento-avancado|medir de onde vem cada venda"
+
+listar_skills() {
+  local n d tenho=() falta=""
+  while IFS='|' read -r n d; do
+    if [ -f "$HOME/.agents/skills/$n/SKILL.md" ]; then tenho+=("$(printf '%-26s %s' "$n" "$d")"); else falta+="${falta:+, }$n"; fi
+  done <<<"$SKILLS_BRITTO"
+  [ ${#tenho[@]} = 0 ] || ok "Skills instaladas: ${#tenho[@]}"
+  for n in "${tenho[@]}"; do echo "      $n"; done
+  [ -z "$falta" ] || echo -e "  ${c}– ainda sem: $falta (as pagas precisam da senha da compra)${z}"
+}
+
+arrumar_cabecalhos() { # descrição com ": " ou " #" sem aspas não é YAML válido: OpenBot recusa a skill ou lê só a metade
+  python3 -I - "$@" <<'PY'
+import glob, json, os, re, sys
+for pasta in sys.argv[1:]:
+    for f in glob.glob(os.path.join(glob.escape(pasta), "*", "SKILL.md")):
+        if os.path.islink(f): continue
+        t = open(f, encoding="utf-8", newline="").read()
+        m = re.match(r"---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", t)
+        if not m: continue
+        novo = re.sub(r"^(name|description): +(?![\"'|>&*\[{!%@`])([^\r\n]*?(?:: |:$| #)[^\r\n]*?)[ \t]*(\r?)$(?!\n[ \t]+\S)",
+                      lambda x: x[1] + ": " + json.dumps(x[2], ensure_ascii=False) + x[3], m[1], flags=re.M)
+        if novo != m[1]: open(f, "w", encoding="utf-8", newline="").write(t[:m.start(1)] + novo + t[m.end(1):])
+PY
+}
+
 skills_pagas() { # skills_pagas pasta: pede a senha (não aparece), baixa o pacote cifrado e abre em pasta/p.zip
-  local s tent=0 enc="$1/p.enc"
+  local s tent=0 enc="$1/p.enc" enter="usa só as grátis"
+  [ ! -f "$HOME/.agents/skills/viral-copy-wizard/SKILL.md" ] || enter="mantém as que você já tem"
   s=$SENHA_AMB; SENHA_AMB=""
   while :; do
     if [ -z "$s" ]; then
-      echo -en "  ${a}Senha das skills pagas${z} ${c}[Enter usa só as grátis]${z}: "; IFS= read -rs s || s=""; echo
+      echo -en "  ${a}Senha das skills pagas${z} ${c}[Enter $enter]${z}: "; IFS= read -rs s || s=""; echo
       [ -n "$s" ] || return 1
     fi
     if [ ! -s "$enc" ]; then
@@ -483,7 +520,7 @@ skills_pagas() { # skills_pagas pasta: pede a senha (não aparece), baixa o paco
 }
 
 passo_skills() { # grátis: as do repositório público. Pacote: zip ou link recebido na área de acesso.
-  local tmp n=0 i=0 s nome alvo dest t
+  local tmp s nome alvo dest t
   echo; info "Skills (passo a passo pronto que a IA segue)"
   tmp=$(mktemp -d) || return 1
   # ordem: --skills, senha (digitada ou no ambiente), .zip em Downloads, só as grátis
@@ -502,7 +539,7 @@ passo_skills() { # grátis: as do repositório público. Pacote: zip ou link rec
     if [ "$SKILLS" = "$tmp/p.zip" ]; then :
     elif [[ "$SKILLS" == https://* ]]; then curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 52428800 --max-time 180 -o "$tmp/p.zip" "$SKILLS"; else cp -- "${SKILLS/#\~/$HOME}" "$tmp/p.zip"; fi 2>/dev/null
     python3 -I - "$tmp/p.zip" "$tmp/pacote" <<'PY' || { rm -rf "$tmp/pacote"; erro "pacote de skills inválido ou não encontrado"; FALHAS+=("pacote de skills"); }
-import stat, sys, zipfile
+import os, stat, sys, zipfile
 try:
     z = zipfile.ZipFile(sys.argv[1]); infos = z.infolist()
 except (OSError, zipfile.BadZipFile):
@@ -516,23 +553,27 @@ quais = [i for i in infos if i.filename.startswith("skills/")]
 if not any(i.filename.endswith("/SKILL.md") for i in quais):
     sys.exit(1)
 z.extractall(sys.argv[2], quais)
+for i in quais:   # o extractall perde a permissão de executar dos programas da skill
+    if not i.is_dir() and i.external_attr >> 16 & 0o111:
+        os.chmod(os.path.join(sys.argv[2], i.filename), 0o755)
 PY
   fi
+  arrumar_cabecalhos "$tmp"/skills "$tmp"/pacote/skills || FALHAS+=("cabeçalho das skills")
   # .agents/skills: Codex, Cursor e OpenCode. O Claude Code e o Hermes leem das pastas deles.
   for dest in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.hermes/skills"; do
     [[ "$dest" == *.hermes* ]] && ! tem hermes && continue
     [[ "$dest" == *.claude* ]] && ! tem claude && continue
-    mkdir -p "$dest"; n=0; i=0
+    mkdir -p "$dest"
     for s in "$tmp"/skills/*/ "$tmp"/pacote/skills/*/; do
       [ -f "$s/SKILL.md" ] || continue
       nome=$(basename "$s"); alvo="$dest/$nome"
-      diff -rq "$s" "$alvo" >/dev/null 2>&1 && { i=$((i + 1)); continue; }
+      diff -rq "$s" "$alvo" >/dev/null 2>&1 && continue
       if [ -e "$alvo" ] || [ -L "$alvo" ]; then t="$(dirname "$dest")/skills-antes-britto/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$t" && mv "$alvo" "$t/" || { FALHAS+=("skill $nome"); continue; }; fi
-      if cp -R "${s%/}" "$alvo"; then n=$((n + 1)); else FALHAS+=("skill $nome"); fi
+      cp -R "${s%/}" "$alvo" || FALHAS+=("skill $nome")
     done
-    ok "${dest/#$HOME/\~}: $n novas, $i já estavam"
   done
   rm -rf "$tmp"
+  listar_skills
 }
 
 passo_conexoes() {
@@ -563,40 +604,185 @@ passo_conexoes() {
     done
     ok "chaves guardadas só em $CHAVES (600)"
   fi
-  if tem openbot; then
-    echo; info "OpenBot: abra, converse com um agente e cole este pedido (a chave você digita em Marketplace › Apps, nunca no chat):"
-    echo "    Adicione estes servidores MCP:${CRM:+ crm em https://$CRM/mcp (login);}${POSTIZ:+ postiz em https://$POSTIZ/api/mcp (chave);}${OPENREPLY:+ openreply em https://$OPENREPLY/api/mcp (chave);}"
-  fi
 }
 
-passo_agentes() { # OpenBot não tem importação por arquivo: deixa o pedido pronto, que o próprio OpenBot executa
+OPENBOT_BANCO="$HOME/.config/OpenBot/openbot.db"
+BAIXADOS=$(xdg-user-dir DOWNLOAD 2>/dev/null); [ -d "$BAIXADOS" ] && [ "$BAIXADOS" != "$HOME" ] || BAIXADOS="$HOME/Downloads"
+TIME_ZIP="$BAIXADOS/time-britto-openbot.zip"
+curto() { echo "${1/#$HOME/\~}"; }
+
+# O OpenBot importa agentes de um .zip (formato openbot-agent-import, versão 1, o mesmo da exportação do Grok Bot).
+# Só entram os agentes cujas skills estão neste computador e que ainda não existem no OpenBot (importar de novo duplicaria).
+time_openbot() { # time_openbot no-openbot: escreve quem do time já está lá | time_openbot sem-skill: quem está lá sem skill nova | time_openbot zip ARQUIVO: grava e escreve quem entrou (3 = ninguém falta; 4 = sem skills)
+  python3 -I - "$1" "${2:-}" "$HOME/.agents/skills" "$OPENBOT_BANCO" <<'PY'
+import datetime, json, os, re, sqlite3, stat, sys, tempfile, urllib.parse, zipfile
+modo, saida, pasta, banco = sys.argv[1:]
+
+REGRAS = """
+
+Regras de sempre:
+- Fale português do Brasil, simples e direto, sem jargão. Uma pergunta de cada vez.
+- Antes da primeira entrega, leia o arquivo negocio.md na pasta compartilhada do OpenBot (Shared). Se não existir, pergunte o que vendo, para quem, por quanto e por que me escolhem, e salve lá. Nunca guarde ali senha nem dado de cliente.
+- Publicar, enviar mensagem, gastar dinheiro ou apagar: só com o meu sim, mostrando antes exatamente o que vai sair.
+- Não invente número, depoimento nem resultado. Faltou informação, pergunte.
+- Nunca peça senha ou chave no chat.
+- Antes de cada trabalho, abra e siga a skill do assunto."""
+
+TIME = [  # chave, nome, título, skills, instruções
+ ("britto", "Britto", "Comece por aqui: entende o pedido e chama o especialista", None,
+  "Você coordena o meu time. Eu digo o que quero do meu jeito; você entende, passa cada parte ao especialista certo e me devolve uma resposta só, já conferida. Pedido simples você mesmo resolve.\n\nO time:\n%s\n\nNa primeira conversa, apresente o time em uma linha por agente e pergunte qual é o meu negócio. Se eu perguntar o que vocês sabem fazer, mostre agente, skills e um exemplo de pedido."),
+ ("copywriter", "Copywriter", "Roteiros, legendas, anúncios e vídeo de vendas", ["viral-copy-wizard", "vsl-wizard"],
+  "Você escreve o que vende: roteiros de Reels, legendas, anúncios, mensagens de WhatsApp e vídeos de vendas. Entregue o texto pronto para usar, com 3 opções de gancho quando for peça nova."),
+ ("social-media", "Social Media", "Calendário, carrosséis e posts agendados", ["postiz-wizard", "slides-wizard", "design-wizard"],
+  "Você cuida das redes sociais: monta o calendário, cria carrosséis e peças da marca e agenda os posts. Sem o Postiz conectado, entregue tudo pronto para eu postar à mão. Texto novo de venda, peça ao Copywriter se ele existir."),
+ ("editor-de-video", "Editor de Vídeo", "Reels e anúncios em vídeo a partir do que você grava", ["reels-mix-wizard", "vsl-wizard"],
+  "Você transforma o que eu gravo no celular em Reels e anúncios em vídeo. Diga exatamente o que gravar, em blocos curtos, e depois monte as variações. Nunca apague nem altere o vídeo original. Este computador pode ser simples: renderize um vídeo por vez."),
+ ("web-designer", "Web Designer", "Sites, páginas de venda e funis", ["site-trackeado", "funil-wizard", "design-wizard"],
+  "Você cria sites, páginas de venda e funis, sempre com o rastreamento de venda pronto. Mostre a página funcionando no celular antes de pedir a minha aprovação para publicar."),
+ ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios na Meta e medição das vendas", ["meta-ads-traffic-manager", "rastreamento-avancado"],
+  "Você cuida dos anúncios no Facebook e Instagram e de medir de onde vem cada venda. Comece só lendo a conta. Antes de criar, ligar, pausar ou mudar verba, mostre público, valor por dia e gasto máximo e espere o meu sim. Explique os números como para quem nunca anunciou."),
+]
+
+existem, lidos = {}, True   # nome -> pasta do agente
+try:
+    b = sqlite3.connect("file:" + urllib.parse.quote(banco) + "?mode=ro", uri=True, timeout=3)   # só leitura
+    for (j,) in b.execute("select agent_json from projection_agents"):
+        d = json.loads(j)
+        if isinstance(d.get("name"), str): existem[d["name"].lower()] = d.get("workspacePath")
+except (sqlite3.Error, ValueError, AttributeError):
+    lidos = not os.path.exists(banco)   # OpenBot nunca aberto é normal; banco ilegível merece aviso
+
+if modo == "no-openbot":
+    print(", ".join(t[1] for t in TIME if t[1].lower() in existem)); sys.exit()
+
+if modo == "sem-skill":   # agente importado antes de a skill chegar (ex.: comprou as pagas depois)
+    for t in TIME:
+        w = existem.get(t[1].lower())
+        if not t[3] or not isinstance(w, str) or not os.path.isdir(w): continue
+        x = [k for k in t[3] if os.path.isfile(os.path.join(pasta, k, "SKILL.md")) and not os.path.isdir(os.path.join(w, ".agents", "skills", k))]
+        if x: print("%s|%s" % (t[1], ", ".join(x)))
+    sys.exit()
+
+def arquivos(skill):   # o que o OpenBot aceita dentro de uma skill; None = não dá para importar
+    raiz, lista, total = os.path.join(pasta, skill), [], 0
+    try: texto = open(os.path.join(raiz, "SKILL.md"), encoding="utf-8").read()
+    except (OSError, ValueError): return None
+    if not re.match(r"---\s*\n[\s\S]*?\n---", texto): return None
+    for d, subs, nomes in os.walk(raiz):
+        subs[:] = sorted(x for x in subs if x not in (".git", "node_modules", "__pycache__") and not x.endswith("_cache"))
+        for x in sorted(nomes):
+            f = os.path.join(d, x)
+            if x == ".DS_Store" or x.lower().startswith(".env") or re.search(r"private.*key|\.(zip|tar|tgz|gz|7z|rar)$", x, re.I) or not stat.S_ISREG(os.lstat(f).st_mode): continue
+            total += os.path.getsize(f); lista.append((f, os.path.relpath(f, pasta)))
+    return lista if len(lista) <= 200 and total <= 10 * 1024 * 1024 else None
+
+skills, faltou = {}, []
+for t in TIME:
+    for x in t[3] or []:
+        if x not in skills:
+            skills[x] = arquivos(x)
+            if skills[x] is None and os.path.isdir(os.path.join(pasta, x)): faltou.append(x)
+prontos = [(t, [x for x in t[3] or [] if skills[x]]) for t in TIME]
+prontos = [(t, sk) for t, sk in prontos if t[3] is None or sk]
+roster = "\n".join("- %s: %s (skills: %s)" % (t[1], t[2], ", ".join(sk)) for t, sk in prontos if sk)
+if not roster: sys.exit(4)
+novos = [(t, sk) for t, sk in prontos if t[1].lower() not in existem]
+for x in faltou: print("a skill %s ficou fora do time (formato que o OpenBot não aceita)" % x, file=sys.stderr)
+def meu(f):   # este .zip foi feito por aqui?
+    try: return json.loads(zipfile.ZipFile(f).read("openbot-import.json"))["source"]["app"] == "britto-wizard"
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile): return False
+if os.path.lexists(saida) and not meu(saida):   # arquivo de outra origem com o mesmo nome: guarda, não apaga
+    os.rename(saida, saida + ".antes-britto-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+if not novos:
+    if os.path.lexists(saida): os.unlink(saida)   # já importado
+    sys.exit(3)
+if not lidos: print("não consegui ver quem já está no OpenBot; se ele avisar de agente repetido, desmarque", file=sys.stderr)
+
+manifesto = {"format": "openbot-agent-import", "version": 1,
+  "source": {"app": "britto-wizard", "exportedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+  "agents": [{"key": t[0], "name": t[1], "title": t[2], "description": (t[4] % roster if t[3] is None else t[4]) + REGRAS, "avatar": None,
+              "skills": ["agents/%s/skills/%s" % (t[0], x) for x in sk], "routines": [], "memories": [], "files": None} for t, sk in novos],
+  "channels": []}
+fd, tmp = tempfile.mkstemp(prefix=".britto.", dir=os.path.dirname(saida))   # nasce 600: leva skills pagas
+try:
+    with os.fdopen(fd, "wb") as fo, zipfile.ZipFile(fo, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+        z.writestr("openbot-import.json", json.dumps(manifesto, ensure_ascii=False, indent=1))
+        for t, sk in novos:
+            for x in sk:
+                for f, rel in skills[x]: z.write(f, "agents/%s/skills/%s" % (t[0], rel))
+    os.replace(tmp, saida)
+except BaseException:
+    if os.path.exists(tmp): os.unlink(tmp)
+    raise
+for t, sk in novos: print("%-18s %s" % (t[1], t[2]))
+PY
+}
+
+TIME_NOVO="" TIME_PRONTO=""
+passo_agentes() {
+  local rc l
   tem openbot || return 0
-  local docs f t; docs=$(xdg-user-dir DOCUMENTS 2>/dev/null); [ -d "$docs" ] || docs="$HOME"
-  f="$docs/OpenBot - montar meu time.txt"
-  t=$(mktemp "$docs/.britto.XXXXXX") || { aviso "não consegui salvar o pedido do OpenBot"; return 0; }
-  cat > "$t" <<'TXT'
-Monte meu time inicial no OpenBot (Britto Wizard). Não conecte contas, não crie rotinas e não publique nada.
+  echo; info "Time de agentes do OpenBot"
+  mkdir -p "$BAIXADOS"; l=$(time_openbot zip "$TIME_ZIP"); rc=$?
+  case $rc in
+    0) TIME_NOVO=$(grep -c . <<<"$l"); ok "Time montado: $TIME_NOVO agentes, já com as skills"
+       while IFS= read -r l; do echo "      $l"; done <<<"$l" ;;
+    3) TIME_PRONTO=1; ok "o time já está no OpenBot: $(time_openbot no-openbot)" ;;
+    4) aviso "sem as skills do Britto Wizard, não há time para montar" ;;   # o motivo já apareceu na instalação das skills
+    *) aviso "não consegui montar o time do OpenBot"; FALHAS+=("time do OpenBot") ;;
+  esac
+}
 
-1. Skills: para cada pasta de ~/.agents/skills que tenha SKILL.md, copie a pasta para o seu workspace e registre como skill local (openbot.create_skill), sem mudar o conteúdo. Pule as que já existirem.
-
-2. Crie estes agentes, cada um com as skills dele que existirem (openbot.install_local_skill):
-   - Conteúdo · "Roteiros, Reels, carrosséis, legendas, VSL e peças visuais da marca" · skills: viral-copy-wizard, slides-wizard, vsl-wizard, reels-mix-wizard, design-wizard, postiz-wizard
-   - Tráfego · "Campanhas da Meta, rastreamento de eventos, funil e páginas com pixel" · skills: meta-ads-traffic-manager, rastreamento-avancado, funil-wizard, site-trackeado
-   Primeira tarefa de cada um: se apresentar em 3 linhas e dizer o que precisa de mim para começar.
-
-3. No fim, me mostre uma tabela: agente, skills instaladas e o que ficou faltando.
-TXT
-  mv -f "$t" "$f" || { rm -f "$t"; aviso "não consegui salvar o pedido do OpenBot em ${f/#$HOME/\~}"; return 0; }
-  echo; ok "pedido para montar o time no OpenBot salvo em ${f/#$HOME/\~}"
-  info "abra o OpenBot, entre na conta, converse com o primeiro agente e cole o texto desse arquivo"
+final() { # só o que a pessoa precisa fazer, em ordem
+  local p i=1 x
+  echo -e "\n  ${v}AGORA É COM VOCÊ${z}"
+  if [ -n "$TIME_NOVO" ]; then
+    echo -e "\n  ${a}$i. Coloque o time no OpenBot (uma vez só)${z}"; i=$((i + 1))
+    echo "     a) Abra o OpenBot no menu de aplicativos e escolha a sua IA"
+    echo "     b) Clique no nome do computador, no alto da barra lateral › Configurações do servidor › Importar › Grok Bot"
+    echo -e "        ${c}(a tela fala em Grok Bot porque é esse o formato do arquivo; pule os passos 1 e 2)${z}"
+    echo "     c) Escolher arquivo de exportação: $(curto "$TIME_ZIP")"
+    echo "     d) Clique em Importar e mande um oi para o Britto"
+    echo -e "        ${c}(as skills de cada um ficam em Habilidades, nas configurações do agente)${z}"
+  elif [ -n "$TIME_PRONTO" ]; then
+    echo -e "\n  ${a}$i. Abra o OpenBot e fale com o Britto${z}"; i=$((i + 1))
+  fi
+  x=""; ! tem openbot || x=$(time_openbot sem-skill 2>/dev/null)
+  if [ -n "$x" ]; then
+    echo -e "\n  ${a}$i. No OpenBot, dê as skills novas a quem já estava lá${z} ${c}(cole a frase na conversa de cada um)${z}"; i=$((i + 1))
+    while IFS='|' read -r p x; do echo "     $p: \"Instale em você as skills de ~/.agents/skills: $x\""; done <<<"$x"
+  fi
+  x=""; for p in $PROGS; do [ "$p" != openbot ] && tem "$p" && x=1; done
+  if [ -n "$x" ]; then
+    echo -e "\n  ${a}$i. Entre na sua conta, só nos programas que for usar${z} ${c}(em um terminal novo)${z}"; i=$((i + 1))
+    for p in $PROGS; do [ "$p" != openbot ] && tem "$p" && printf '     %-18s %s\n' "$(nome "$p")" "$(entrar "$p")"; done
+  fi
+  if [ -n "$CRM" ]; then
+    echo -e "\n  ${a}$i. Libere o CRM com a senha do conector${z} ${c}(na VPS: britto-wizard resumo)${z}"; i=$((i + 1))
+    tem claude && echo "     Claude Code: digite /mcp e escolha crm"
+    tem codex && echo "     Codex: codex mcp login crm"
+    tem cursor && echo "     Cursor: cursor-agent mcp login crm"
+    tem opencode && echo "     OpenCode: opencode mcp auth crm"
+    tem hermes && echo "     Hermes: hermes mcp login crm"
+  fi
+  if tem openbot && [ -n "$CRM$POSTIZ$OPENREPLY" ]; then
+    echo -e "\n  ${a}$i. No OpenBot, cole isto na conversa com um agente${z} ${c}(a chave você digita em Marketplace › Apps, nunca no chat)${z}"; i=$((i + 1))
+    echo "     Adicione estes servidores MCP:${CRM:+ crm em https://$CRM/mcp (login);}${POSTIZ:+ postiz em https://$POSTIZ/api/mcp (chave);}${OPENREPLY:+ openreply em https://$OPENREPLY/api/mcp (chave);}"
+  fi
+  [ ! -f "$CHAVES" ] && [ ! -f "$CODEX_OPENBOT" ] || echo -e "\n  ${c}Antes de abrir os programas, saia e entre no Ubuntu uma vez.${z}"
 }
 
 situacao() {
-  local p
+  local p x
   for p in $PROGS; do if tem "$p"; then ok "$(nome "$p")"; else echo -e "  ${c}– $(nome "$p")${z}"; fi; done
   if [ -f "$CODEX_NOTA" ]; then info "Codex testado: $(sed -n 's/^escolhida=//p' "$CODEX_NOTA")$(sed -n 's/^reprovada=/, não funciona aqui: /p' "$CODEX_NOTA" | tr -d '\n')"; fi
   [ ! -f "$CODEX_OPENBOT" ] || info "o OpenBot está usando o Codex deste computador ($CODEX_OPENBOT)"
   for p in $(grep -oE '^BRITTO_[A-Z0-9_]+' "$CHAVES" 2>/dev/null); do ok "$p configurada"; done
+  listar_skills
+  tem openbot || return 0
+  x=$(time_openbot no-openbot 2>/dev/null)
+  if [ -n "$x" ]; then ok "Time no OpenBot: $x"
+  elif [ -f "$TIME_ZIP" ]; then info "time do OpenBot pronto para importar: $(curto "$TIME_ZIP")"; fi
 }
 
 echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
@@ -604,16 +790,7 @@ echo -e "\n  ${v}BRITTO WIZARD${z} · seu computador\n"
 [ "$MODO" = conectar ] || { passo_programas; passo_skills; }
 passo_conexoes
 [ "$MODO" = conectar ] || passo_agentes
-echo; info "Agora entre na sua conta em cada programa (abra um terminal novo antes; nos programas com janela, saia e entre no Ubuntu):"
-for p in $PROGS; do tem "$p" && echo "    $(nome "$p"): $(entrar "$p")"; done
-if [ -n "$CRM" ]; then
-  info "E libere o CRM com a senha do conector (na VPS: britto-wizard resumo):"
-  tem claude && echo "    Claude Code: digite /mcp e escolha crm"
-  tem codex && echo "    Codex: codex mcp login crm"
-  tem cursor && echo "    Cursor: cursor-agent mcp login crm"
-  tem opencode && echo "    OpenCode: opencode mcp auth crm"
-  tem hermes && echo "    Hermes: hermes mcp login crm"
-fi
+final
 echo
 [ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
 ok "Pronto"
