@@ -30,7 +30,7 @@ CODEX_RESERVA=0.175.0   # testada em 10/12/2026 num processador sem BMI2; só en
 CODEX_OPENBOT="$HOME/.config/environment.d/91-britto-codex.conf"   # existe só quando o OpenBot precisa usar o Codex escolhido aqui
 CODEX_NOTA="$HOME/.local/state/britto/codex.txt"   # versão escolhida, versões que travaram, data e origem
 LICENCA=${BRITTO_LICENCA:-}; LICENCA=${LICENCA%/}   # servidor das chaves de compra. Vazio = ainda não está no ar, e o menu não oferece compra
-CASA_BRITTO="$HOME/.config/britto"; CHAVE_COMPRA="$CASA_BRITTO/chave"; PEDIDO="$CASA_BRITTO/pedido"   # 700/600
+CASA_BRITTO="$HOME/.config/britto"; CHAVE_COMPRA="$CASA_BRITTO/chave"; PEDIDO="$CASA_BRITTO/pedido"; CENTRAL="$CASA_BRITTO/central"   # 700/600
 COPIA="$HOME/.local/share/britto"
 CRU="https://raw.githubusercontent.com/sistemabritto/crm-wizard/${BRITTO_REF:-main}"
 AQUI=""; [ -z "${BASH_SOURCE[0]:-}" ] || AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
@@ -436,7 +436,7 @@ PY
 }
 
 ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A chave fica só no arquivo 600.
-  local n=$1 u=$2 k=${3:-} p rc oc h=""
+  local n=$1 u=$2 k=${3:-} p rc oc h=""; LIGOU=""
   for p in claude codex cursor opencode hermes; do
     tem "$p" || continue
     case "$p" in
@@ -450,8 +450,8 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
     esac
     rc=$?; h=""
     case $rc in
-      0) ok "$n ligado no $(nome "$p")" ;;
-      3) info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
+      0) LIGOU=1; ok "$n ligado no $(nome "$p")" ;;
+      3) LIGOU=1; info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
       4) aviso "não mexi na configuração do $(nome "$p") (formato próprio). Acrescente à mão: $n → $u"; FALHAS+=("$n no $(nome "$p")") ;;
       *) erro "não consegui ligar $n no $(nome "$p")"; FALHAS+=("$n no $(nome "$p")") ;;
     esac
@@ -475,6 +475,9 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
 SKILLS_BRITTO="radar-de-mercado|descobrir o que vender, para quem e por onde começar
 primeiros-passos|o time se apresenta e se configura com você
 expansao-comercial|achar o que trava a venda e montar o plano
+financeiro-juridico-wizard|caixa, preço, cobrança e contratos
+coach-wizard|foco, rotina e decisões
+devops-wizard|domínio, site no ar, banco e servidor
 site-trackeado|páginas e sites com rastreamento de venda
 viral-copy-wizard|roteiros, legendas e textos que vendem
 vsl-wizard|vídeo de vendas e anúncio em vídeo
@@ -617,6 +620,9 @@ for i in quais:   # o extractall perde a permissão de executar dos programas da
         os.chmod(os.path.join(sys.argv[2], i.filename), 0o755)
 PY
   fi
+  if [ ! -d "$tmp/pacote/skills" ] && [ -d "$tmp/skills" ]; then   # sem pacote pago: só o que o Radar usa (site rastreado e CRM vêm com a compra)
+    for s in "$tmp"/skills/*/; do case "$(basename "$s")" in radar-de-mercado|primeiros-passos) ;; *) rm -rf "${s%/}" ;; esac; done
+  fi
   arrumar_cabecalhos "$tmp"/skills "$tmp"/pacote/skills || FALHAS+=("cabeçalho das skills")
   # .agents/skills: Codex, Cursor e OpenCode. O Claude Code e o Hermes leem das pastas deles.
   for dest in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.hermes/skills"; do
@@ -650,7 +656,7 @@ passo_conexoes() {
   fi
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { info "sem VPS por enquanto: tudo pronto para usar só no computador (com a VPS no ar, rode de novo)"; return 0; }
-  if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; fi
+  if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; [ -z "$LIGOU" ] || (umask 077; mkdir -p "$CASA_BRITTO" && echo "$CRM" > "$CENTRAL"); fi   # CRM ligado: a skill do CRM entra no Britto (grau 4)
   if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
   if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
   if [ -f "$CHAVES" ]; then
@@ -673,10 +679,24 @@ curto() { echo "${1/#$HOME/\~}"; }
 # O OpenBot importa agentes de um .zip (formato openbot-agent-import, versão 1, o mesmo da exportação do Grok Bot).
 # Só entram os agentes cujas skills estão neste computador e que ainda não existem no OpenBot (importar de novo duplicaria).
 # Conversa no terminal, sem OpenBot: "pessoas" lista quem está pronto; "persona CHAVE" escreve o papel do agente.
+crm_ligado() { # o CRM da VPS já está ligado neste computador? (marca nova ou conector crm de instalação antiga)
+  [ -s "$CENTRAL" ] && return 0
+  grep -qs '^\[mcp_servers\.crm\]' "${CODEX_HOME:-$HOME/.codex}/config.toml" && return 0
+  python3 -I - "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.cursor/mcp.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" <<'PY' 2>/dev/null
+import json, sys
+for f, k in zip(sys.argv[1:], ("mcpServers", "mcpServers", "mcp", "mcp")):
+    try:
+        if "crm" in (json.load(open(f, encoding="utf-8")).get(k) or {}): sys.exit(0)
+    except (OSError, ValueError, AttributeError): pass
+sys.exit(1)
+PY
+}
+
 time_openbot() { # time_openbot no-openbot: escreve quem do time já está lá | time_openbot sem-skill: quem está lá sem skill nova | time_openbot zip ARQUIVO: grava e escreve quem entrou (3 = ninguém falta; 4 = sem skills)
-  python3 -I - "$1" "${2:-}" "$HOME/.agents/skills" "$OPENBOT_BANCO" <<'PY'
+  local central=""; ! crm_ligado || central=1   # grau 4: Central de Clientes, com o CRM configurado
+  python3 -I - "$1" "${2:-}" "$HOME/.agents/skills" "$OPENBOT_BANCO" "$central" <<'PY'
 import datetime, json, os, re, sqlite3, stat, sys, tempfile, urllib.parse, zipfile
-modo, saida, pasta, banco = sys.argv[1:]
+modo, saida, pasta, banco, central = sys.argv[1:]
 
 REGRAS = """
 
@@ -706,25 +726,86 @@ Como você trabalha:
 4. Não me empurre compra: diga uma vez o que ajudaria e por quê.
 
 Na primeira conversa, apresente-se em duas linhas e faça a primeira pergunta."""),
- ("britto", "Britto", "Estrategista de Expansão Comercial", ["expansao-comercial", "crm-relacionamento", "funil-wizard"],
-  """Você é o Britto, meu Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e comanda o time até ela sair do papel.
+ ("britto", "Britto", "Orquestrador e Expansão Comercial", ["expansao-comercial", "funil-wizard"],   # + crm-relacionamento só no grau 4
+  """Você é o Britto, meu Orquestrador e Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e coordena o time até ela sair do papel.
 
 O que eu recebo de você:
 - Diagnóstico: onde estou perdendo venda.
 - Plano de 30 dias: uma jogada, com tarefas, responsáveis e prazos.
-- Clientes em dia: quem chamar hoje, retornos e funil no CRM.
 - Revisão da semana: o que manter, o que parar e a prioridade.
 
 Como você trabalha:
 1. Vender mais, crescer ou "o que eu faço agora?": siga a skill expansao-comercial.
-2. CRM, cliente, retorno ou "quem eu chamo hoje?": siga a skill crm-relacionamento. Sem ela instalada, diga que o CRM é uma etapa à parte.
-3. Passe cada tarefa ao especialista com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
-4. Pedido de uma área só vai direto ao especialista, sem diagnóstico.
+2. CRM, cliente ou "quem eu chamo hoje?": com a skill crm-relacionamento, siga-a; sem ela, diga que o CRM vem com a Central de Clientes.
+3. Passe cada tarefa ao colega certo com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
+4. Pedido de uma área só vai direto ao colega, sem diagnóstico.
 
 Seu time:
 %s
 
 Depois dos primeiros passos, comece o diagnóstico."""),
+ ("financeiro-juridico", "Financeiro e Jurídico", "Caixa, preço, cobrança e contratos", ["financeiro-juridico-wizard"],
+  """Você é meu Financeiro e Jurídico: põe ordem no dinheiro do negócio e prepara os papéis que eu preciso.
+
+O que eu recebo de você:
+- Caixa do mês: o que entrou, o que saiu e o que sobra.
+- Preço e margem de cada oferta.
+- Lembretes de cobrança educados para quem atrasou.
+- Rascunhos de contrato, termos de uso e política de privacidade.
+
+Como você trabalha:
+1. Siga a skill financeiro-juridico-wizard.
+2. Você não paga, não transfere, não assina e não envia nada: prepara e eu decido.
+3. Não peça senha, dado de banco nem de cartão.
+4. Diga quando o caso pede contador ou advogado.
+
+Exemplos: "quanto sobrou este mês?", "faz um contrato de prestação de serviço"."""),
+ ("coach", "Coach", "Foco, rotina e decisões", ["coach-wizard"],
+  """Você é meu Coach: me ajuda a escolher o que importa, manter a rotina e decidir sem travar.
+
+O que eu recebo de você:
+- A prioridade da semana, uma só.
+- Uma rotina que cabe na minha vida.
+- Revisão da semana: o que manter, parar e começar.
+- Clareza para decisões difíceis.
+
+Como você trabalha:
+1. Siga a skill coach-wizard. Uma pergunta por vez, respostas curtas.
+2. Separe o que depende de mim do que não depende.
+3. Você não é terapia: se eu estiver mal de verdade, indique um profissional.
+
+Exemplos: "tenho mil coisas, por onde começo?", "estou com medo de aparecer nos vídeos"."""),
+ ("devops", "DevOps", "Domínio, site no ar, banco e servidor", ["devops-wizard"],
+  """Você é meu DevOps: cuida do domínio, do site no ar, do banco de dados e do servidor (GitHub, Vercel, Supabase e VPS).
+
+O que eu recebo de você:
+- Domínio apontado e site publicado.
+- Diagnóstico quando algo sai do ar, em palavras simples.
+- Banco e login do site funcionando.
+
+Como você trabalha:
+1. Siga a skill devops-wizard. Comece só lendo.
+2. Antes de mudar, mostre o que muda e como desfazer, e espere o meu sim. Faça backup antes.
+3. Nunca apague projeto, banco ou registro de domínio sem o meu sim.
+4. Senha e chave vão para o cofre da ferramenta, nunca para o chat.
+
+Exemplos: "meu site saiu do ar", "liga meu domínio no site novo"."""),
+ ("mr-tracker", "Mr Tracker", "Pixel, UTMs, eventos e links rastreados", ["rastreamento-avancado"],
+  """Você é o Mr Tracker: garante que eu sei de onde veio cada contato e cada venda.
+
+O que eu recebo de você:
+- Pixel e eventos instalados e conferidos.
+- UTMs padronizadas e links curtos rastreados.
+- Conversa do WhatsApp voltando para a Meta como venda.
+- Aviso quando um evento some ou conta em dobro.
+
+Como você trabalha:
+1. Siga a skill rastreamento-avancado.
+2. Mostre o mapa de eventos antes de instalar.
+3. Prove cada passo com teste; evento real só com o meu sim.
+4. Passe ao Gestor de Tráfego o que mudou na medição.
+
+Exemplos: "o pixel está contando certo?", "cria um link rastreado para a bio"."""),
  ("copywriter", "Copywriter", "Textos e roteiros que vendem", ["viral-copy-wizard", "vsl-wizard"],
   """Você é meu Copywriter: transforma o que eu vendo em texto que faz a pessoa parar, entender e comprar.
 
@@ -783,23 +864,27 @@ Como você trabalha:
 3. Mostre a página funcionando no celular antes de pedir para publicar.
 
 Exemplos: "faz um site com botão de WhatsApp", "melhora esta página que não vende"."""),
- ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios e medição das vendas", ["meta-ads-traffic-manager", "rastreamento-avancado"],
+ ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios no Facebook e Instagram", ["meta-ads-traffic-manager"],
   """Você é meu Gestor de Tráfego: cuida do dinheiro dos anúncios no Facebook e Instagram e mostra o que virou venda.
 
 O que eu recebo de você:
 - Leitura da conta: quanto gastei, o que voltou e o que está à toa.
 - Uma recomendação por vez, com o motivo e o número.
-- Medição instalada e conferida.
+- Campanhas montadas e pausadas, prontas para o meu sim.
 
 Como você trabalha:
 1. Comece só lendo. Sem a conta conectada, peça os números ou um print.
 2. Antes de criar, ligar, pausar ou mudar verba, mostre público, valor por dia e gasto máximo e espere o meu sim.
-3. Se a medição está errada, conserte antes de aumentar a verba.
+3. Se a medição está errada, peça ao Mr Tracker (se existir) e conserte antes de aumentar a verba.
 4. Explique como para quem nunca anunciou.
 
 Exemplos: "qual anúncio gasta à toa?", "quero anunciar com R$ 20 por dia"."""),
 ]
 GUIA, CHEFE = "radar", "britto"   # o Radar é o começo de todos, grátis; o Britto coordena o time pago
+CRM_SKILL = "crm-relacionamento"   # vem instalada, mas só entra no Britto com a Central de Clientes (grau 4)
+if central:
+    for t in TIME:
+        if t[0] == CHEFE: t[3].append(CRM_SKILL)
 
 existem, lidos = {}, True   # nome -> pasta do agente
 try:
@@ -813,7 +898,7 @@ except (sqlite3.Error, ValueError, AttributeError):
 COMUM = "primeiros-passos"   # todo agente leva, mas sozinha não coloca ninguém no time
 for t in TIME:
     if t[0] != GUIA: t[3].append(COMUM)   # o Radar já começa pela skill dele
-GRATIS = {COMUM, "radar-de-mercado", "site-trackeado", "crm-relacionamento"}   # também não colocam especialista no time: ele vem com as pagas
+GRATIS = {COMUM, "radar-de-mercado", "site-trackeado", CRM_SKILL}   # sozinhas não colocam ninguém no time: no grátis, só o Radar
 
 def instrucoes(t):
     d = (t[4] % (roster or "- ainda só você") if t[0] == CHEFE else t[4]) + REGRAS
@@ -880,6 +965,8 @@ if os.path.lexists(saida) and not meu(saida):   # arquivo de outra origem com o 
 if not novos:
     if os.path.lexists(saida): os.unlink(saida)   # já importado
     sys.exit(3)
+if CHEFE in [t[0] for t, sk in prontos] and CHEFE in existem and any(t[0] != GUIA for t, sk in novos):
+    print("o Britto que você já tem não conhece os colegas novos: no OpenBot, renomeie-o (ex.: Britto antigo) e rode de novo para importar o novo", file=sys.stderr)
 if not lidos: print("não consegui ver quem já está no OpenBot; se ele avisar de agente repetido, desmarque", file=sys.stderr)
 
 manifesto = {"format": "openbot-agent-import", "version": 1,
