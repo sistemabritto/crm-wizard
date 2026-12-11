@@ -37,14 +37,18 @@ O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma ve
 | Agente | Faz | Skills |
 |---|---|---|
 | Radar, Diagnóstico e posicionamento (grátis) | ajuda quem não sabe por onde começar | radar-de-mercado |
-| Britto, Estrategista de Expansão Comercial | acha o que trava a venda, monta o plano de 30 dias e comanda o time | expansao-comercial, funil |
+| Britto, Orquestrador e Expansão Comercial | acha o que trava a venda, monta o plano de 30 dias e coordena o time | expansao-comercial, funil; crm-relacionamento só com a Central de Clientes |
+| Financeiro e Jurídico | caixa, preço, cobrança e rascunho de contratos | financeiro-juridico |
+| Coach | foco, rotina e decisões | coach |
+| DevOps | domínio, site no ar, banco e servidor | devops |
+| Mr Tracker | pixel, UTMs, eventos e links rastreados | rastreamento |
 | Copywriter | roteiros, legendas, anúncios, vídeo de vendas | viral-copy, vsl |
 | Social Media | calendário, carrosséis, agendamento | postiz, slides, design |
 | Editor de Vídeo | Reels e anúncios a partir do que você grava | reels-mix, vsl |
 | Web Designer | sites, páginas de venda, funis | site-trackeado, funil, design |
-| Gestor de Tráfego | anúncios na Meta e medição das vendas | meta-ads, rastreamento |
+| Gestor de Tráfego | anúncios no Facebook e Instagram | meta-ads |
 
-O Radar vem sempre; os outros vêm com o pacote pago. Na primeira conversa o Radar já começa o diagnóstico, e cada um dos outros segue a skill `primeiros-passos`: se apresenta, mostra o que já faz e o que falta ligar, e personaliza tudo com você. Comprou depois? Ative a compra no menu e importe de novo: o arquivo traz só quem falta, e o final da tela mostra a frase que dá as skills novas a quem já estava lá. Nenhum agente publica, envia ou gasta sem o seu sim, e nenhuma rotina roda sozinha. As skills de cada um aparecem em **Habilidades**, nas configurações do agente. O `.zip` leva skills pagas: não repasse.
+O Radar vem sempre e é o único grátis: no grátis, o instalador põe só as skills dele. Os outros, o site rastreado e a skill do CRM vêm com o pacote pago. A skill do CRM fica instalada, mas só entra no Britto com a Central de Clientes (o CRM da sua VPS configurado). Na primeira conversa o Radar já começa o diagnóstico, e cada um dos outros segue a skill `primeiros-passos`: se apresenta, mostra o que já faz e o que falta ligar, e personaliza tudo com você. Comprou depois? Ative a compra no menu e importe de novo: o arquivo traz só quem falta, e o final da tela mostra a frase que dá as skills novas a quem já estava lá. Nenhum agente publica, envia ou gasta sem o seu sim, e nenhuma rotina roda sozinha. As skills de cada um aparecem em **Habilidades**, nas configurações do agente. O `.zip` leva skills pagas: não repasse.
 
 ## Conexões
 
