@@ -620,7 +620,7 @@ for i in quais:   # o extractall perde a permissão de executar dos programas da
         os.chmod(os.path.join(sys.argv[2], i.filename), 0o755)
 PY
   fi
-  if [ ! -d "$tmp/pacote/skills" ] && [ -d "$tmp/skills" ]; then   # sem pacote pago: só o que o Radar usa (site rastreado e CRM vêm com a compra)
+  if [ ! -d "$tmp/pacote/skills" ] && [ -d "$tmp/skills" ]; then   # sem pacote pago: só o que o Radar usa (o resto vem com a compra)
     for s in "$tmp"/skills/*/; do case "$(basename "$s")" in radar-de-mercado|primeiros-passos) ;; *) rm -rf "${s%/}" ;; esac; done
   fi
   arrumar_cabecalhos "$tmp"/skills "$tmp"/pacote/skills || FALHAS+=("cabeçalho das skills")
@@ -898,7 +898,7 @@ except (sqlite3.Error, ValueError, AttributeError):
 COMUM = "primeiros-passos"   # todo agente leva, mas sozinha não coloca ninguém no time
 for t in TIME:
     if t[0] != GUIA: t[3].append(COMUM)   # o Radar já começa pela skill dele
-GRATIS = {COMUM, "radar-de-mercado", "site-trackeado", CRM_SKILL}   # sozinhas não colocam ninguém no time: no grátis, só o Radar
+GRATIS = {COMUM, "radar-de-mercado", "site-trackeado", CRM_SKILL}   # sozinhas não colocam ninguém no time: no grátis, só o Radar (a site-trackeado já foi grátis e sobrou em máquinas antigas)
 
 def instrucoes(t):
     d = (t[4] % (roster or "- ainda só você") if t[0] == CHEFE else t[4]) + REGRAS

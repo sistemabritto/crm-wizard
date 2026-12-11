@@ -75,7 +75,7 @@ Para rodar: aba **Actions › teste-instalacao › Run workflow**.
 - MCP no Claude Code e no Codex;
 - tokens de pixel, API de Conversões e Google Ads para o painel `/trafego`.
 
-A skill [`skills/site-trackeado`](skills/site-trackeado/SKILL.md) cria o site no GitHub já rastreado.
+A skill `site-trackeado`, do pacote pago, cria o site no GitHub já rastreado ([o que ela faz](docs/09-site-trackeado.md)).
 
 ## Estrutura
 ```
@@ -87,7 +87,7 @@ infra/                     Traefik + Portainer
 social/                    OpenReply e Postiz: stacks, imagens e credenciais
 crm/evo-jud-crm/           stacks, imagens, env.example, templates/, processor-patch/
 docs/                      materiais
-skills/site-trackeado/     skill do Claude Code para o site
+skills/                    skills grátis (Radar e primeiros passos)
 ```
 Para um nicho novo, crie `crm/evo-<nicho>-crm/` com o mesmo formato e ative-o na lista `CRMS` do `BrittoWizard`.
 
