@@ -869,7 +869,9 @@ def meu(f):   # este .zip foi feito por aqui?
     try: return json.loads(zipfile.ZipFile(f).read("openbot-import.json"))["source"]["app"] == "britto-wizard"
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile): return False
 if not prontos:
-    if os.path.isfile(saida) and not os.path.islink(saida) and meu(saida): os.unlink(saida)   # o .zip de antes não pode ficar para importar
+    try:
+        if os.path.isfile(saida) and not os.path.islink(saida) and meu(saida): os.unlink(saida)   # o .zip de antes não pode ficar para importar
+    except OSError: print("apague %s: é de antes e não serve mais" % saida, file=sys.stderr)
     sys.exit(4)
 novos = [(t, sk) for t, sk in prontos if t[1].lower() not in existem]
 for x in faltou: print("a skill %s ficou fora do time (formato que o OpenBot não aceita)" % x, file=sys.stderr)
@@ -1009,7 +1011,7 @@ conversar() { # conversar CHAVE "mensagem": abre a IA com o papel do agente
   local ia papel
   ia=$(ia_qual) || { aviso "nenhuma IA instalada ainda: escolha Programas de IA no menu"; return 1; }
   if ! papel=$(time_openbot persona "$1") && [ "$1" = radar ]; then   # instalação de antes do Radar: busca as grátis e segue
-    info "falta a skill do Radar: baixando as skills grátis"; SO_GRATIS=1 passo_skills >/dev/null 2>&1; papel=$(time_openbot persona radar) || papel=""
+    info "falta a skill do Radar: baixando as skills grátis"; SKILLS="" SO_GRATIS=1 passo_skills >/dev/null 2>&1; papel=$(time_openbot persona radar) || papel=""
   fi
   [ -n "$papel" ] || { if [ "$1" = radar ]; then aviso 'não consegui baixar a skill do Radar: confira a internet e escolha "Atualizar as skills"'; else aviso "esse agente precisa das skills pagas"; fi; return 1; }
   mkdir -p "$HOME/Britto" && cd "$HOME/Britto" || return 1
