@@ -5,7 +5,7 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$RAIZ/britto-local}; ER
 certo() { echo "  ✔ $1"; }; ruim() { echo "  ✘ $1"; ERROS=$((ERROS + 1)); }
 confere() { local d=$1; shift; if "$@" >/dev/null 2>&1; then certo "$d"; else ruim "$d"; fi; }
 nega() { ! "$@"; }
-PAGAS="expansao-comercial financeiro-juridico-wizard coach-wizard devops-wizard viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado"
+PAGAS="expansao-comercial financeiro-juridico-wizard coach-wizard devops-wizard viral-copy-wizard vsl-wizard slides-wizard design-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado site-trackeado"
 
 casa() {
   [ -z "${T:-}" ] || rm -rf "$T"
@@ -18,7 +18,7 @@ casa() {
   printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
   cat > "$H/.local/bin/git" <<SH
 #!/bin/bash
-case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/primeiros-passos" "$RAIZ/skills/radar-de-mercado" "\${*: -1}/skills/"; [ ! -f "$H/sem-radar" ] || rm -rf "\${*: -1}/skills/radar-de-mercado" ;; ls-remote) exit 1 ;; esac
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/primeiros-passos" "$RAIZ/skills/radar-de-mercado" "\${*: -1}/skills/"; [ ! -f "$H/sem-radar" ] || rm -rf "\${*: -1}/skills/radar-de-mercado" ;; ls-remote) exit 1 ;; esac
 SH
   printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" "$H/.local/bin/systemctl" >/dev/null; chmod +x "$H"/.local/bin/*
 }
