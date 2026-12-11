@@ -20,13 +20,17 @@ def roda(teclas, *args, linhas=32, colunas=104):
                 except OSError: return
                 if not x: return
                 tela += x
-    le(1.5)
+    fim = time.time() + 20   # espera desenhar e ficar quieto (máquina lenta)
+    while time.time() < fim:
+        antes = len(tela); le(1)
+        if tela and len(tela) == antes: break
     for t in teclas:
         try: os.write(fd, t.encode())
         except OSError: break
         le(.5)
-    le(.5)
-    feito, st = os.waitpid(pid, os.WNOHANG)
+    feito, fim = 0, time.time() + 10
+    while not feito and time.time() < fim:
+        le(.2); feito, st = os.waitpid(pid, os.WNOHANG); time.sleep(.05)
     if not feito: os.kill(pid, 9); os.waitpid(pid, 0); st = None
     os.close(fd)
     saida = open(f).read().split("\n") if os.path.exists(f) else [""]

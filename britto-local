@@ -949,11 +949,13 @@ atalho() { # deixa o comando "britto" no computador; com chave de compra, atuali
   mkdir -p "$COPIA" "$HOME/.local/bin"
   if [ -n "$AQUI" ] && [ "$AQUI" != "$COPIA" ] && [ -f "$AQUI/britto-local" ]; then cp "$AQUI/britto-local" "$f.novo"; else baixar "$CRU/britto-local" "$f.novo"; fi
   if [ -s "$f.novo" ] && bash -n "$f.novo" 2>/dev/null; then mv "$f.novo" "$f"; else rm -f "$f.novo"; [ -s "$f" ] || return 1; fi
+  mkdir -p "$COPIA/lib"   # o menu vai junto: sem internet, "britto" ainda abre
+  if [ "$AQUI" != "$COPIA" ] && [ -n "$AQUI" ] && [ -f "$AQUI/lib/menu.py" ]; then cp "$AQUI/lib/menu.py" "$COPIA/lib/menu.py"; elif baixar "$CRU/lib/menu.py" "$f.menu" && [ -s "$f.menu" ]; then mv "$f.menu" "$COPIA/lib/menu.py"; else rm -f "$f.menu"; fi
   n="$HOME/.local/bin/britto"
   if [ ! -e "$n" ] || grep -qF '# Britto Wizard' "$n" 2>/dev/null; then
     printf '%s\n' '#!/usr/bin/env bash' '# Britto Wizard: abre o menu. Busca a versão nova; sem internet, usa a guardada.' "f=\"$f\"" \
-      "wget -q --https-only -T 10 -t 1 -O \"\$f.novo\" $CRU/britto-local && [ -s \"\$f.novo\" ] && bash -n \"\$f.novo\" && mv \"\$f.novo\" \"\$f\"" \
-      'rm -f "$f.novo"; exec bash "$f" "$@"' > "$n" && chmod 755 "$n"
+      "wget -q --https-only -T 10 -t 1 -O \"\$f.novo\" $CRU/britto-local && [ -s \"\$f.novo\" ] && bash -n \"\$f.novo\" && wget -q --https-only -T 10 -t 1 -O \"\$f.menu\" $CRU/lib/menu.py && [ -s \"\$f.menu\" ] && mv \"\$f.menu\" \"${COPIA}/lib/menu.py\" && mv \"\$f.novo\" \"\$f\"" \
+      'rm -f "$f.novo" "$f.menu"; exec bash "$f" "$@"' > "$n" && chmod 755 "$n"
   fi
   [ -s "$CHAVE_COMPRA" ] && [ -n "$LICENCA" ] && command -v systemctl >/dev/null || return 0
   n="$HOME/.config/systemd/user"; mkdir -p "$n"
@@ -998,6 +1000,8 @@ Mensagem da pessoa: $2" ;;
 
 reais() { python3 -I -c 'import sys; v=int(sys.argv[1]); print(("R$ %s,%02d" % (format(v//100,",").replace(",","."),v%100)))' "$1"; }
 
+arquivar_pedido() { (umask 077; cat "$PEDIDO" >> "$PEDIDO-antigos") && rm -f "$PEDIDO"; }   # nunca apaga: é a prova de quem pagou no último minuto
+
 esperar_pagamento() { # usa o pedido guardado; 0 = pago e skills liberadas
   local id seg fim cod tmp est k
   { read -r id; read -r seg; } < "$PEDIDO"; tmp=$(mktemp) || return 1; fim=$(($(date +%s) + ${BRITTO_ESPERA:-1800}))
@@ -1006,11 +1010,11 @@ esperar_pagamento() { # usa o pedido guardado; 0 = pago e skills liberadas
     est=$(campo estado < "$tmp" 2>/dev/null)
     if [ "$cod" = 200 ] && [ "$est" = pago ]; then
       k=$(campo chave < "$tmp"); rm -f "$tmp"; k=$(arrumar_chave "$k") || { erro "pagamento confirmado, mas a chave veio estranha; fale com quem vendeu"; return 1; }
-      printf '%s\n' "$k" | guardar "$CHAVE_COMPRA" && rm -f "$PEDIDO"
+      if printf '%s\n' "$k" | guardar "$CHAVE_COMPRA"; then rm -f "$PEDIDO"; else echo; erro "pago, mas não consegui guardar a chave neste computador. Anote: $k"; return 1; fi
       echo; ok "Pagamento confirmado"; echo "     Sua chave: $k"; echo -e "     ${c}Anote: ela serve para instalar em outro computador.${z}"; return 0
     fi
     # 404 só vale quando é o servidor das chaves que responde: com ele fora do ar, o 404 é do proxy e o pedido pago não pode se perder
-    if { [ "$cod" = 404 ] && [ -n "$(campo erro < "$tmp" 2>/dev/null)" ]; } || [ "$est" = vencido ]; then rm -f "$tmp" "$PEDIDO"; aviso "esse Pix venceu. Se você já pagou, fale com quem vendeu."; return 1; fi
+    if { [ "$cod" = 404 ] && [ -n "$(campo erro < "$tmp" 2>/dev/null)" ]; } || [ "$est" = vencido ]; then rm -f "$tmp"; arquivar_pedido; aviso "esse Pix venceu. Se você já pagou, fale com quem vendeu e passe este número: $id"; return 1; fi
     [ "$(date +%s)" -lt "$fim" ] || { rm -f "$tmp"; aviso "ainda não caiu. Se você já pagou, volte em Comprar por Pix daqui a pouco: o pedido ficou guardado."; return 1; }
     echo -n "."; sleep "${BRITTO_PAUSA:-5}"
   done
@@ -1019,7 +1023,7 @@ esperar_pagamento() { # usa o pedido guardado; 0 = pago e skills liberadas
 comprar() {
   local tmp cod email prova preco antes pix
   [ -n "$LICENCA" ] || { aviso "a compra por aqui ainda não está no ar"; return 1; }
-  if [ -s "$PEDIDO" ]; then info "conferindo o pedido que você já fez"; BRITTO_ESPERA=10 esperar_pagamento && { passo_skills; atalho; return; }; [ ! -s "$PEDIDO" ] || sim "Fazer um pedido novo?" || return 0; fi
+  if [ -s "$PEDIDO" ]; then info "conferindo o pedido que você já fez"; BRITTO_ESPERA=10 esperar_pagamento && { passo_skills; atalho; return; }; [ ! -s "$PEDIDO" ] || { sim "Fazer um pedido novo? (só se você NÃO pagou o anterior)" && arquivar_pedido; } || return 0; fi
   tmp=$(mktemp) || return 1
   cod=$(licenca "$tmp" /v1/oferta); [ "$cod" = 200 ] && preco=$(campo preco < "$tmp") && antes=$(campo atualizacao < "$tmp") || { rm -f "$tmp"; erro "o servidor de compras não respondeu; tente mais tarde"; return 1; }
   info "Pacote completo de skills: $(reais "$preco")"
