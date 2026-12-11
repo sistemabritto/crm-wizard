@@ -21,11 +21,11 @@ O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma ve
 
 1. Clique no nome do computador, no alto da barra lateral › **Configurações do servidor** › **Importar** › **Grok Bot** (é o formato do arquivo; pule os passos 1 e 2 da tela).
 2. **Escolher arquivo de exportação** › `time-britto-openbot.zip` › confira e clique em **Importar**.
-3. Mande um oi para o **Britto**: ele apresenta o time e pergunta sobre o seu negócio.
+3. Mande um oi para o **Britto**: ele faz o diagnóstico do seu comercial e comanda o time.
 
 | Agente | Faz | Skills |
 |---|---|---|
-| Britto | entende o pedido e chama o especialista | as do time |
+| Britto, Estrategista de Expansão Comercial | acha o que trava a venda, monta o plano de 30 dias, cuida do CRM e comanda o time | expansao-comercial, crm-relacionamento, funil |
 | Copywriter | roteiros, legendas, anúncios, vídeo de vendas | viral-copy, vsl |
 | Social Media | calendário, carrosséis, agendamento | postiz, slides, design |
 | Editor de Vídeo | Reels e anúncios a partir do que você grava | reels-mix, vsl |

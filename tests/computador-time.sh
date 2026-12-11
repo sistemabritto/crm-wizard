@@ -18,7 +18,7 @@ casa() {
   printf '#!/bin/sh\nexit 6\n' > "$H/.local/bin/curl"
   cat > "$H/.local/bin/git" <<SH
 #!/bin/bash
-case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
+case "\$1" in clone) mkdir -p "\${*: -1}/skills"; cp -R "$RAIZ/skills/site-trackeado" "$RAIZ/skills/expansao-comercial" "$RAIZ/skills/crm-relacionamento" "\${*: -1}/skills/" ;; ls-remote) exit 1 ;; esac
 SH
   printf '#!/bin/sh\nexit 0\n' | tee "$H/.local/bin/sudo" "$H/.local/bin/dpkg" >/dev/null; chmod +x "$H"/.local/bin/*
 }
@@ -68,8 +68,9 @@ confere "6 agentes no arquivo" [ "$(agentes)" = "britto copywriter social-media 
 confere "o arquivo segue as regras do OpenBot" regras "$(Z)"
 confere "só o dono lê o arquivo" [ "$(stat -c %a "$(Z)")" = 600 ]
 confere "sem sobra de arquivo temporário" nega compgen -G "$H/Downloads/.britto*"
-confere "mostra as 10 skills" diz "Skills instaladas: 10"
+confere "mostra as 12 skills" diz "Skills instaladas: 12"
 confere "mostra o que cada skill faz" diz "roteiros, legendas e textos que vendem"
+confere "Britto é o estrategista, com a skill dele e o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[0]; assert b["title"]=="Estrategista de Expansão Comercial" and b["skills"][0].endswith("/expansao-comercial") and all("- "+x["name"]+":" in b["description"] for x in a[1:]) and "- Britto" not in b["description"]' "$(Z)"
 confere "diz onde importar" diz "Configurações do servidor › Importar"
 confere "nada de texto para colar" [ ! -e "$H/Documents/OpenBot - montar meu time.txt" ]
 confere "programa da skill continua executável" python3 -I -c 'import sys,zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).getinfo("agents/copywriter/skills/vsl-wizard/scripts/x.sh").external_attr>>16 & 0o111 else 1)' "$(Z)"
@@ -86,7 +87,7 @@ confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
 confere "e não manda importar" nega diz "Importar"
 confere "diz que o time já está lá" diz "o time já está no OpenBot"
 roda --status
-confere "--status mostra skills e time" eval 'diz "Skills instaladas: 10" && diz "Time no OpenBot: Britto"'
+confere "--status mostra skills e time" eval 'diz "Skills instaladas: 12" && diz "Time no OpenBot: Britto"'
 
 echo meu > "$(Z)"; tudo
 confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".antes-britto-*
