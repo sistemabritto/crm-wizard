@@ -436,7 +436,7 @@ PY
 }
 
 ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A chave fica só no arquivo 600.
-  local n=$1 u=$2 k=${3:-} p rc oc h=""
+  local n=$1 u=$2 k=${3:-} p rc oc h=""; LIGOU=""
   for p in claude codex cursor opencode hermes; do
     tem "$p" || continue
     case "$p" in
@@ -450,8 +450,8 @@ ligar() { # ligar nome url [VARIÁVEL da chave]: em cada programa instalado. A c
     esac
     rc=$?; h=""
     case $rc in
-      0) ok "$n ligado no $(nome "$p")" ;;
-      3) info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
+      0) LIGOU=1; ok "$n ligado no $(nome "$p")" ;;
+      3) LIGOU=1; info "$n já existia no $(nome "$p"): mantido (trocou de VPS? apague $n lá e rode de novo)" ;;
       4) aviso "não mexi na configuração do $(nome "$p") (formato próprio). Acrescente à mão: $n → $u"; FALHAS+=("$n no $(nome "$p")") ;;
       *) erro "não consegui ligar $n no $(nome "$p")"; FALHAS+=("$n no $(nome "$p")") ;;
     esac
@@ -656,7 +656,7 @@ passo_conexoes() {
   fi
   for x in CRM POSTIZ OPENREPLY; do [ -z "${!x}" ] || printf -v "$x" '%s' "$(limpar_host "${!x}")"; done 2>/dev/null
   [ -n "$CRM$POSTIZ$OPENREPLY" ] || { info "sem VPS por enquanto: tudo pronto para usar só no computador (com a VPS no ar, rode de novo)"; return 0; }
-  if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; (umask 077; mkdir -p "$CASA_BRITTO" && echo "$CRM" > "$CENTRAL"); fi   # CRM configurado: a skill do CRM liga no Britto (grau 4)
+  if [ -n "$CRM" ]; then ligar crm "https://$CRM/mcp"; [ -z "$LIGOU" ] || (umask 077; mkdir -p "$CASA_BRITTO" && echo "$CRM" > "$CENTRAL"); fi   # CRM ligado: a skill do CRM entra no Britto (grau 4)
   if [ -n "$POSTIZ" ]; then k=$(var_de POSTIZ "$POSTIZ"); chave "$k" "Chave do Postiz (Settings › Public API; não aparece)" && tem_chave "$k" && ligar postiz "https://$POSTIZ/api/mcp" "$k"; fi
   if [ -n "$OPENREPLY" ]; then k=$(var_de OPENREPLY "$OPENREPLY"); chave "$k" "Chave do OpenReply (página /integrations; não aparece)" && tem_chave "$k" && ligar openreply "https://$OPENREPLY/api/mcp" "$k"; fi
   if [ -f "$CHAVES" ]; then
@@ -679,8 +679,21 @@ curto() { echo "${1/#$HOME/\~}"; }
 # O OpenBot importa agentes de um .zip (formato openbot-agent-import, versão 1, o mesmo da exportação do Grok Bot).
 # Só entram os agentes cujas skills estão neste computador e que ainda não existem no OpenBot (importar de novo duplicaria).
 # Conversa no terminal, sem OpenBot: "pessoas" lista quem está pronto; "persona CHAVE" escreve o papel do agente.
+crm_ligado() { # o CRM da VPS já está ligado neste computador? (marca nova ou conector crm de instalação antiga)
+  [ -s "$CENTRAL" ] && return 0
+  grep -qs '^\[mcp_servers\.crm\]' "${CODEX_HOME:-$HOME/.codex}/config.toml" && return 0
+  python3 -I - "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" "$HOME/.cursor/mcp.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" <<'PY' 2>/dev/null
+import json, sys
+for f, k in zip(sys.argv[1:], ("mcpServers", "mcpServers", "mcp", "mcp")):
+    try:
+        if "crm" in (json.load(open(f, encoding="utf-8")).get(k) or {}): sys.exit(0)
+    except (OSError, ValueError, AttributeError): pass
+sys.exit(1)
+PY
+}
+
 time_openbot() { # time_openbot no-openbot: escreve quem do time já está lá | time_openbot sem-skill: quem está lá sem skill nova | time_openbot zip ARQUIVO: grava e escreve quem entrou (3 = ninguém falta; 4 = sem skills)
-  local central=""; [ -z "$CRM" ] && [ ! -s "$CENTRAL" ] || central=1   # grau 4: Central de Clientes, com o CRM configurado
+  local central=""; ! crm_ligado || central=1   # grau 4: Central de Clientes, com o CRM configurado
   python3 -I - "$1" "${2:-}" "$HOME/.agents/skills" "$OPENBOT_BANCO" "$central" <<'PY'
 import datetime, json, os, re, sqlite3, stat, sys, tempfile, urllib.parse, zipfile
 modo, saida, pasta, banco, central = sys.argv[1:]
@@ -952,6 +965,8 @@ if os.path.lexists(saida) and not meu(saida):   # arquivo de outra origem com o 
 if not novos:
     if os.path.lexists(saida): os.unlink(saida)   # já importado
     sys.exit(3)
+if CHEFE in [t[0] for t, sk in prontos] and CHEFE in existem and any(t[0] != GUIA for t, sk in novos):
+    print("o Britto que você já tem não conhece os colegas novos: no OpenBot, renomeie-o (ex.: Britto antigo) e rode de novo para importar o novo", file=sys.stderr)
 if not lidos: print("não consegui ver quem já está no OpenBot; se ele avisar de agente repetido, desmarque", file=sys.stderr)
 
 manifesto = {"format": "openbot-agent-import", "version": 1,

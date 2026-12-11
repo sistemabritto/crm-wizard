@@ -85,6 +85,7 @@ tudo
 confere "não troca skill igual" [ ! -e "$H/.agents/skills-antes-britto" ]
 banco Radar Britto copywriter "Social Media"; tudo
 confere "só entra quem falta" [ "$(agentes)" = "financeiro-juridico coach devops mr-tracker editor-de-video web-designer gestor-de-trafego" ]
+confere "e avisa que o Britto de antes não conhece os novos" diz "o Britto que você já tem não conhece os colegas novos"
 banco "Financeiro e Jurídico" Coach DevOps "Mr Tracker" "Editor de Vídeo" "Web Designer" "Gestor de Tráfego"; tudo
 confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
 confere "e não manda importar" nega diz "Importar"
@@ -140,6 +141,10 @@ confere "a skill do CRM vem instalada" [ -f "$H/.agents/skills/crm-relacionament
 confere "mas sem o CRM configurado o Britto não a recebe" nega britto_tem_crm
 mkdir -p "$H/.config/britto"; echo mcp.exemplo.com.br > "$H/.config/britto/central"; rm -f "$(Z)"; tudo
 confere "com o CRM configurado, o Britto recebe a skill do CRM" eval 'britto_tem_crm && regras "$(Z)"'
+casa; mkdir -p "$T/p/skills/crm-relacionamento"; printf -- '---\nname: crm-relacionamento\ndescription: x\n---\n' > "$T/p/skills/crm-relacionamento/SKILL.md"; (cd "$T/p" && python3 -I -m zipfile -c "$T/pacote.zip" skills)
+mkdir -p "$H/.codex"; printf '[mcp_servers.crm]\nurl = "https://mcp.exemplo.com.br/mcp"\n' > "$H/.codex/config.toml"; tudo
+confere "instalação antiga com o CRM já ligado no Codex: o Britto recebe a skill do CRM" britto_tem_crm
+mkdir -p "$H/.config/britto"; echo mcp.exemplo.com.br > "$H/.config/britto/central"
 banco Radar Britto; python3 -I - "$H/.config/OpenBot/openbot.db" "$T/ws2" <<'PY'
 import json, sqlite3, sys
 b = sqlite3.connect(sys.argv[1]); b.execute("update projection_agents set agent_json=? where agent_json like '%Britto%'", (json.dumps({"name": "Britto", "workspacePath": sys.argv[2]}),)); b.commit()
