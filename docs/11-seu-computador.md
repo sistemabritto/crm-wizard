@@ -11,10 +11,30 @@ O comando é igual para todo mundo. Ele pergunta, em ordem:
 1. **Programas:** Enter instala todos, pelos instaladores oficiais.
 2. **Senha das skills pagas:** digite a senha que recebeu na compra (não aparece na tela) e ele baixa e instala as 9 skills pagas. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
 3. **Domínio do negócio** (ex.: `seudominio.com.br`): ele acha sozinho o CRM, o Postiz e o OpenReply que existirem ali. Ainda sem VPS? Enter e tudo fica pronto só no computador.
-4. **OpenBot:** ele salva em `Documentos/OpenBot - montar meu time.txt` um pedido pronto. Abra o OpenBot, cole o texto no primeiro agente e ele cria os agentes de exemplo (Conteúdo e Tráfego) com as skills.
-5. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
+4. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
 
-No final, entre na sua conta em cada programa; o comando lista como.
+No final ele mostra as skills instaladas e só o que falta você fazer, em ordem. Para ver de novo: `--status`.
+
+## O time de agentes no OpenBot
+
+O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma vez só:
+
+1. Clique no nome do computador, no alto da barra lateral › **Configurações do servidor** › **Importar** › **Grok Bot** (é o formato do arquivo; pule os passos 1 e 2 da tela).
+2. **Escolher arquivo de exportação** › `time-britto-openbot.zip` › confira e clique em **Importar**.
+3. Mande um oi para o **Britto**: ele apresenta o time e pergunta sobre o seu negócio.
+
+| Agente | Faz | Skills |
+|---|---|---|
+| Britto | entende o pedido e chama o especialista | as do time |
+| Copywriter | roteiros, legendas, anúncios, vídeo de vendas | viral-copy, vsl |
+| Social Media | calendário, carrosséis, agendamento | postiz, slides, design |
+| Editor de Vídeo | Reels e anúncios a partir do que você grava | reels-mix, vsl |
+| Web Designer | sites, páginas de venda, funis | site-trackeado, funil, design |
+| Gestor de Tráfego | anúncios na Meta e medição das vendas | meta-ads, rastreamento |
+
+Sem as skills pagas, vêm Britto e Web Designer. Depois, rode o comando com a senha e importe de novo: o arquivo traz só quem falta, e o final da tela mostra a frase que dá as skills novas a quem já estava lá. Nenhum agente publica, envia ou gasta sem o seu sim, e nenhuma rotina roda sozinha. As skills de cada um aparecem em **Habilidades**, nas configurações do agente. O `.zip` leva skills pagas: não repasse.
+
+## Conexões
 
 | | Conexão | Login |
 |---|---|---|
@@ -24,7 +44,7 @@ No final, entre na sua conta em cada programa; o comando lista como.
 
 **Onde ficam as chaves:** só em `~/.config/environment.d/90-britto.conf`, que apenas o seu usuário lê. Os programas apontam para esse arquivo, sem cópia da chave.
 
-**OpenBot:** o comando mostra um pedido pronto para colar num agente. As chaves entram em **Marketplace › Apps**, nunca no chat.
+**OpenBot e as conexões:** com a VPS no ar, o comando mostra um pedido pronto para colar num agente. As chaves entram em **Marketplace › Apps**, nunca no chat.
 
 **Rodar de novo** é seguro: programa instalado e conexão existente são mantidos, e cada arquivo alterado ganha uma cópia `.antes-britto-<data>`. Opções para quem quiser automatizar: `--dominio`, `--skills`, `--so "claude codex"`, `--conectar`, `--status` e, para endereços fora do padrão, `--crm`, `--postiz`, `--openreply`.
 
@@ -43,4 +63,4 @@ Tudo vem do [instalador oficial da OpenAI](https://chatgpt.com/codex/install.sh)
 
 **Ver a situação:** `--status`, ou o registro em `~/.local/state/britto/codex.txt` (versão, data, SHA-256 e as reprovadas).
 **Desfazer:** `rm ~/.config/environment.d/91-britto-codex.conf` e sair e entrar no Ubuntu. Para escolher uma versão à mão: `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_RELEASE=0.175.0 sh`.
-**Para quem mantém este projeto:** `bash tests/computador-codex.sh` testa tudo sem baixar nada; o `teste-computador` do GitHub repete com o Codex real, com e sem BMI2. Ao validar uma versão nova, atualize `CODEX_RESERVA` no `britto-local`.
+**Para quem mantém este projeto:** `bash tests/computador-codex.sh` (Codex) e `bash tests/computador-time.sh` (skills e time) testam tudo sem baixar nada; o `teste-computador` do GitHub repete com o Codex real, com e sem BMI2. Ao validar uma versão nova, atualize `CODEX_RESERVA` no `britto-local`.
