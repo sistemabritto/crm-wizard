@@ -76,3 +76,37 @@ Tudo vem do [instalador oficial da OpenAI](https://chatgpt.com/codex/install.sh)
 **Ver a situação:** `--status`, ou o registro em `~/.local/state/britto/codex.txt` (versão, data, SHA-256 e as reprovadas).
 **Desfazer:** `rm ~/.config/environment.d/91-britto-codex.conf` e sair e entrar no Ubuntu. Para escolher uma versão à mão: `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_RELEASE=0.175.0 sh`.
 **Para quem mantém este projeto:** `bash tests/computador-codex.sh` (Codex) e `bash tests/computador-time.sh` (skills e time) testam tudo sem baixar nada; o `teste-computador` do GitHub repete com o Codex real, com e sem BMI2. Ao validar uma versão nova, atualize `CODEX_RESERVA` no `britto-local`.
+
+## Mac
+
+No macOS 13 ou mais recente, abra o Terminal e execute:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-mac | bash
+```
+
+O instalador precisa do Python 3. Ele baixa o aplicativo para o tipo do seu Mac e o coloca em Aplicativos. Escolha **Já comprei: ativar** para usar sua chave, ou continue com as skills gratuitas. Ao final, importe o ZIP indicado no OpenBot como explicado acima.
+
+## Windows
+
+No Windows 10 ou mais recente de 64 bits, instale o Python 3 e abra o PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-windows.ps1 | iex
+```
+
+Siga o instalador do OpenBot e escolha se quer ativar a compra. Depois importe o ZIP indicado no OpenBot. O aplicativo precisa conseguir acessar o Python pelo comando `python`.
+
+## Celular com VPS
+
+Em uma VPS Ubuntu ou Debian, entre como administrador e execute:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-celular | sudo bash
+```
+
+O comando instala o servidor oficial quando necessário e prepara as skills e o ZIP na conta que o executa. Execute `sudo openbot login`, abra **Settings › Mobile Connect** no OpenBot e pareie o aplicativo do celular. Copie o ZIP informado para o celular ou computador e importe-o no app conectado ao servidor, em **Configurações do servidor › Importar › Grok Bot**. O instalador precisa do Python 3.
+
+## IA gratuita
+
+Durante a instalação você pode escolher OpenRouter ou NVIDIA e colar sua própria chave; ela não aparece ao digitar. O instalador consulta os modelos e informa um disponível da lista preferida. Configure a chave em **Configurações do servidor › Providers › OpenRouter** ou configure NVIDIA no OpenCode e selecione OpenCode no OpenBot. A chave fica em `.config/britto/ia-chave` na conta usada na instalação. Não cole a chave em conversas. Modelos gratuitos têm limites e podem mudar; disponibilidade na lista não garante acesso ou cota gratuita.

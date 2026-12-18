@@ -1130,7 +1130,57 @@ comprar() {
   esperar_pagamento && { passo_skills; atalho; }
 }
 
-completo() { passo_programas; passo_skills; passo_conexoes; passo_agentes; atalho || true; final; terminar; }
+ia_gratuita() {
+  local escolha chave url arquivo resposta modelo cfg
+  [ -t 0 ] || return 0
+  echo "Quer usar IA gratuita? (OpenRouter ou NVIDIA)"
+  printf '  1) OpenRouter  2) NVIDIA  [Enter para pular]: '
+  read -r escolha || return 0
+  case "$escolha" in
+    1) url=https://openrouter.ai/api/v1/models ;;
+    2) url=https://integrate.api.nvidia.com/v1/models ;;
+    *) return 0 ;;
+  esac
+  printf '  Cole sua chave (não aparece): '
+  IFS= read -rs chave || return 1; echo
+  [ -n "$chave" ] || return 1
+  # curl lê o cabeçalho da entrada padrão; a chave não aparece nos argumentos.
+  # Caracteres de controle e aspas não são aceitos no formato de configuração do curl.
+  case "$chave" in *[!a-zA-Z0-9._-]*) erro "Formato de chave inválido"; return 1 ;; esac
+  arquivo=$(mktemp) || return 1
+  if ! printf 'header = "Authorization: Bearer %s"\n' "$chave" | curl -fsS --max-time 30 --config - "$url" -o "$arquivo" 2>/dev/null; then
+    rm -f "$arquivo"; erro "Não consegui validar a chave ou consultar os modelos"; return 1
+  fi
+  if [ "$escolha" = 1 ] && ! printf 'header = "Authorization: Bearer %s"\n' "$chave" | curl -fsS --max-time 30 --config - https://openrouter.ai/api/v1/auth/key -o /dev/null 2>/dev/null; then
+    rm -f "$arquivo"; erro "Não consegui validar a chave do OpenRouter"; return 1
+  fi
+  modelo=$(python3 -I - "$arquivo" "$escolha" <<'PYMODELOS'
+import json, sys
+preferidos = {
+    '1': ['nvidia/nemotron-3-ultra-550b-a55b:free', 'z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free'],
+    '2': ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3-ultra-550b-a55b'],
+}
+try:
+    ids = {m['id'] for m in json.load(open(sys.argv[1], encoding='utf-8'))['data']}
+    print(next(m for m in preferidos[sys.argv[2]] if m in ids))
+except (ValueError, KeyError, TypeError, StopIteration, OSError):
+    sys.exit(1)
+PYMODELOS
+  ) || { rm -f "$arquivo"; erro "Nenhum modelo preferido está disponível agora"; return 1; }
+  rm -f "$arquivo"
+  (umask 077; mkdir -p "$CASA_BRITTO"; printf '%s\n' "$chave" > "$CASA_BRITTO/ia-chave"; chmod 600 "$CASA_BRITTO/ia-chave") || return 1
+  chave=""
+  echo "Modelo disponível: $modelo"
+  if [ "$escolha" = 1 ]; then
+    echo "No OpenBot: Configurações do servidor › Providers › OpenRouter."
+  else
+    echo "No OpenBot: configure NVIDIA no OpenCode e selecione o OpenCode no OpenBot."
+  fi
+  echo "A chave está em ~/.config/britto/ia-chave; copie-a para o provedor, sem enviá-la no chat."
+  echo "Modelos gratuitos têm limites e podem mudar."
+}
+
+completo() { passo_programas; passo_skills; ia_gratuita || FALHAS+=("IA gratuita"); passo_conexoes; passo_agentes; atalho || true; final; terminar; }
 terminar() {
   echo
   [ ${#FALHAS[@]} = 0 ] || morrer "ficou pendente: $(IFS=';'; echo "${FALHAS[*]}"). Rode de novo para tentar outra vez."
@@ -1141,6 +1191,7 @@ fazer() { # fazer item "texto": roda num subshell, para um erro voltar ao menu e
   case "$1" in
     tudo)      SO=$PROGS; completo ;;
     programas) passo_programas; terminar ;;
+    ia-gratuita) ia_gratuita ;;
     chave)     PERGUNTAR=1; basico; passo_skills; atalho; passo_agentes; terminar ;;
     comprar)   basico; comprar && { passo_agentes; terminar; } ;;
     atualizar) basico; passo_skills; terminar ;;

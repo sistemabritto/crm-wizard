@@ -28,6 +28,7 @@ COMPUTADOR = [
         ("conectar", "Ligar na minha VPS", "Acha o CRM, o Postiz e o OpenReply no seu domínio e liga em todas as IAs deste computador.", "conexoes", ""),
     ]),
     ("COMPUTADOR", [
+        ("ia-gratuita", "Configurar IA gratuita", "Escolha OpenRouter ou NVIDIA, valide sua chave e veja um modelo disponível.", "ia", ""),
         ("programas", "Programas de IA", "Claude Code, Codex, Cursor, OpenCode, Hermes e OpenBot, pelos instaladores oficiais.\n\nVocê escolhe quais.", "programas", ""),
         ("atualizar", "Atualizar as skills", "Busca a versão nova das suas skills.\n\nCom a chave da compra, isso também acontece sozinho uma vez por semana.", "skills", ""),
         ("status", "Ver como está", "Mostra os programas, as skills e o time instalados neste computador.", "", ""),
