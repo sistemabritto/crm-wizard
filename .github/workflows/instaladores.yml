@@ -16,7 +16,7 @@ jobs:
       - run: python3 tests/instaladores.py
       - run: |
           mkdir -p "$RUNNER_TEMP/home"
-          python3 -m zipfile -c "$RUNNER_TEMP/free.zip" skills/primeiros-passos skills/radar-de-mercado
+          python3 -m zipfile -c "$RUNNER_TEMP/free.zip" skills
           printf '2\n\n' | HOME="$RUNNER_TEMP/home" BRITTO_TESTE=1 BRITTO_FIXTURE_ZIP="$RUNNER_TEMP/free.zip" bash britto-mac
   windows:
     runs-on: windows-latest
@@ -28,7 +28,7 @@ jobs:
       - run: python tests/instaladores.py
       - shell: pwsh
         run: |
-          python -m zipfile -c "$env:RUNNER_TEMP/free.zip" skills/primeiros-passos skills/radar-de-mercado
+          python -m zipfile -c "$env:RUNNER_TEMP/free.zip" skills
           $env:BRITTO_TESTE = '1'
           $env:BRITTO_FIXTURE_ZIP = "$env:RUNNER_TEMP/free.zip"
           "2`n`n" | ./britto-windows.ps1
