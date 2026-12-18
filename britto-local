@@ -29,7 +29,7 @@ CODEX_MINIMA=0.156.0    # o OpenBot recusa Codex mais antigo que isto
 CODEX_RESERVA=0.175.0   # testada em 10/12/2026 num processador sem BMI2; só entra se não der para consultar a lista de versões
 CODEX_OPENBOT="$HOME/.config/environment.d/91-britto-codex.conf"   # existe só quando o OpenBot precisa usar o Codex escolhido aqui
 CODEX_NOTA="$HOME/.local/state/britto/codex.txt"   # versão escolhida, versões que travaram, data e origem
-LICENCA=${BRITTO_LICENCA:-}; LICENCA=${LICENCA%/}   # servidor das chaves de compra. Vazio = ainda não está no ar, e o menu não oferece compra
+LICENCA=${BRITTO_LICENCA:-https://licenca.sistemabritto.com.br}; LICENCA=${LICENCA%/}   # servidor das chaves de compra. Vazio = ainda não está no ar, e o menu não oferece compra
 CASA_BRITTO="$HOME/.config/britto"; CHAVE_COMPRA="$CASA_BRITTO/chave"; PEDIDO="$CASA_BRITTO/pedido"; CENTRAL="$CASA_BRITTO/central"   # 700/600
 COPIA="$HOME/.local/share/britto"
 CRU="https://raw.githubusercontent.com/sistemabritto/crm-wizard/${BRITTO_REF:-main}"
@@ -475,7 +475,6 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
 SKILLS_BRITTO="radar-de-mercado|descobrir o que vender, para quem e por onde começar
 primeiros-passos|o time se apresenta e se configura com você
 expansao-comercial|achar o que trava a venda e montar o plano
-financeiro-juridico-wizard|caixa, preço, cobrança e contratos
 coach-wizard|foco, rotina e decisões
 devops-wizard|domínio, site no ar, banco e servidor
 site-trackeado|páginas e sites com rastreamento de venda
@@ -541,7 +540,9 @@ pacote_chave() { # pacote_chave CHAVE arquivo.zip: baixa o pacote com a chave da
     402) erro "essa chave é de uma edição anterior: o menu Comprar por Pix tem o preço menor de atualização" ;;
     403) erro "essa chave está bloqueada; fale com quem vendeu" ;;
     409) erro "essa chave já está em uso em outros computadores; fale com quem vendeu" ;;
-    *)   erro "o servidor das chaves não respondeu; tente mais tarde" ;;
+    000*) erro "sem conexão com o servidor das chaves; confira sua internet e tente de novo" ;;
+    429) erro "muitas tentativas; aguarde e tente mais tarde" ;;
+    *)   erro "o servidor das chaves está indisponível; tente mais tarde" ;;
   esac
   rm -f "$2"; return 1
 }
@@ -631,7 +632,8 @@ PY
     mkdir -p "$dest"
     for s in "$tmp"/skills/*/ "$tmp"/pacote/skills/*/; do
       [ -f "$s/SKILL.md" ] || continue
-      nome=$(basename "$s"); alvo="$dest/$nome"
+      nome=$(basename "$s"); [ "$nome" != financeiro-juridico-wizard ] || continue
+      alvo="$dest/$nome"
       diff -rq "$s" "$alvo" >/dev/null 2>&1 && continue
       if [ -e "$alvo" ] || [ -L "$alvo" ]; then t="$(dirname "$dest")/skills-antes-britto/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$t" && mv "$alvo" "$t/" || { FALHAS+=("skill $nome"); continue; }; fi
       cp -R "${s%/}" "$alvo" || FALHAS+=("skill $nome")
@@ -726,7 +728,7 @@ Como você trabalha:
 4. Não me empurre compra: diga uma vez o que ajudaria e por quê.
 
 Na primeira conversa, apresente-se em duas linhas e faça a primeira pergunta."""),
- ("britto", "Britto", "Orquestrador e Expansão Comercial", ["expansao-comercial", "funil-wizard"],   # + crm-relacionamento só no grau 4
+ ("britto", "Britto", "Orquestrador e Expansão Comercial", ["expansao-comercial", "coach-wizard"],   # + crm-relacionamento só no grau 4
   """Você é o Britto, meu Orquestrador e Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e coordena o time até ela sair do papel.
 
 O que eu recebo de você:
@@ -735,7 +737,7 @@ O que eu recebo de você:
 - Revisão da semana: o que manter, o que parar e a prioridade.
 
 Como você trabalha:
-1. Vender mais, crescer ou "o que eu faço agora?": siga a skill expansao-comercial.
+1. Vender mais ou crescer: siga expansao-comercial. Para foco, rotina e decisões, siga coach-wizard.
 2. CRM, cliente ou "quem eu chamo hoje?": com a skill crm-relacionamento, siga-a; sem ela, diga que o CRM vem com a Central de Clientes.
 3. Passe cada tarefa ao colega certo com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
 4. Pedido de uma área só vai direto ao colega, sem diagnóstico.
@@ -744,56 +746,11 @@ Seu time:
 %s
 
 Depois dos primeiros passos, comece o diagnóstico."""),
- ("financeiro-juridico", "Financeiro e Jurídico", "Caixa, preço, cobrança e contratos", ["financeiro-juridico-wizard"],
-  """Você é meu Financeiro e Jurídico: põe ordem no dinheiro do negócio e prepara os papéis que eu preciso.
-
-O que eu recebo de você:
-- Caixa do mês: o que entrou, o que saiu e o que sobra.
-- Preço e margem de cada oferta.
-- Lembretes de cobrança educados para quem atrasou.
-- Rascunhos de contrato, termos de uso e política de privacidade.
-
-Como você trabalha:
-1. Siga a skill financeiro-juridico-wizard.
-2. Você não paga, não transfere, não assina e não envia nada: prepara e eu decido.
-3. Não peça senha, dado de banco nem de cartão.
-4. Diga quando o caso pede contador ou advogado.
-
-Exemplos: "quanto sobrou este mês?", "faz um contrato de prestação de serviço"."""),
- ("coach", "Coach", "Foco, rotina e decisões", ["coach-wizard"],
-  """Você é meu Coach: me ajuda a escolher o que importa, manter a rotina e decidir sem travar.
-
-O que eu recebo de você:
-- A prioridade da semana, uma só.
-- Uma rotina que cabe na minha vida.
-- Revisão da semana: o que manter, parar e começar.
-- Clareza para decisões difíceis.
-
-Como você trabalha:
-1. Siga a skill coach-wizard. Uma pergunta por vez, respostas curtas.
-2. Separe o que depende de mim do que não depende.
-3. Você não é terapia: se eu estiver mal de verdade, indique um profissional.
-
-Exemplos: "tenho mil coisas, por onde começo?", "estou com medo de aparecer nos vídeos"."""),
- ("devops", "DevOps", "Domínio, site no ar, banco e servidor", ["devops-wizard"],
-  """Você é meu DevOps: cuida do domínio, do site no ar, do banco de dados e do servidor (GitHub, Vercel, Supabase e VPS).
-
-O que eu recebo de você:
-- Domínio apontado e site publicado.
-- Diagnóstico quando algo sai do ar, em palavras simples.
-- Banco e login do site funcionando.
-
-Como você trabalha:
-1. Siga a skill devops-wizard. Comece só lendo.
-2. Antes de mudar, mostre o que muda e como desfazer, e espere o meu sim. Faça backup antes.
-3. Nunca apague projeto, banco ou registro de domínio sem o meu sim.
-4. Senha e chave vão para o cofre da ferramenta, nunca para o chat.
-
-Exemplos: "meu site saiu do ar", "liga meu domínio no site novo"."""),
  ("mr-tracker", "Mr Tracker", "Pixel, UTMs, eventos e links rastreados", ["rastreamento-avancado"],
   """Você é o Mr Tracker: garante que eu sei de onde veio cada contato e cada venda.
 
 O que eu recebo de você:
+- Origem de contatos e vendas: anúncio, post orgânico, link da bio e WhatsApp (ctwa_clid).
 - Pixel e eventos instalados e conferidos.
 - UTMs padronizadas e links curtos rastreados.
 - Conversa do WhatsApp voltando para a Meta como venda.
@@ -850,7 +807,7 @@ Como você trabalha:
 4. Se falta programa ou conta, diga qual e o que dá para fazer sem ele.
 
 Exemplos: "o que eu gravo hoje?", "faz 6 Reels com estes vídeos"."""),
- ("web-designer", "Web Designer", "Sites, páginas de venda e funis", ["site-trackeado", "funil-wizard", "design-wizard"],
+ ("web-designer", "Web Designer", "Sites, páginas de venda e funis", ["site-trackeado", "funil-wizard", "design-wizard", "devops-wizard"],
   """Você é meu Web Designer: cria páginas bonitas, rápidas e feitas para a visita virar contato ou venda.
 
 O que eu recebo de você:
@@ -862,6 +819,7 @@ Como você trabalha:
 1. Confirme o objetivo da página e o que a pessoa deve fazer nela.
 2. Use as cores e o logo do meu negócio; sem eles, pergunte.
 3. Mostre a página funcionando no celular antes de pedir para publicar.
+4. Para domínio, hospedagem e site no ar, siga devops-wizard; comece lendo e peça meu sim antes de mudar.
 
 Exemplos: "faz um site com botão de WhatsApp", "melhora esta página que não vende"."""),
  ("gestor-de-trafego", "Gestor de Tráfego", "Anúncios no Facebook e Instagram", ["meta-ads-traffic-manager"],
@@ -939,6 +897,8 @@ for t in TIME:
             if skills[x] is None and os.path.isdir(os.path.join(pasta, x)): faltou.append(x)
 prontos = [(t, [x for x in t[3] or [] if skills[x]]) for t in TIME]
 prontos = [(t, sk) for t, sk in prontos if set(sk) - GRATIS or (t[0] == GUIA and sk)]
+if any(t[0] == CHEFE for t, sk in prontos):
+    prontos = [(t, sk) for t, sk in prontos if t[0] != GUIA]  # pago: sete agentes; Radar continua no grátis
 roster = "\n".join("- %s: %s" % (t[1], t[2]) for t, sk in prontos if t[0] != CHEFE)
 if modo == "pessoas":
     for t, sk in prontos: print("%s|%s|%s" % (t[0], t[1], t[2]))
@@ -962,6 +922,8 @@ novos = [(t, sk) for t, sk in prontos if t[1].lower() not in existem]
 for x in faltou: print("a skill %s ficou fora do time (formato que o OpenBot não aceita)" % x, file=sys.stderr)
 if os.path.lexists(saida) and not meu(saida):   # arquivo de outra origem com o mesmo nome: guarda, não apaga
     os.rename(saida, saida + ".antes-britto-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+if any(n in existem for n in ("coach", "devops", "financeiro e jurídico")):
+    print("Coach e DevOps foram unidos ao Britto e ao Web Designer; Financeiro e Jurídico saiu do time. Seus agentes antigos continuam no OpenBot.", file=sys.stderr)
 if not novos:
     if os.path.lexists(saida): os.unlink(saida)   # já importado
     sys.exit(3)
