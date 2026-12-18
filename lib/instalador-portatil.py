@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Instala skills e prepara a importação, sem depender de pacotes Python externos."""
-import getpass, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.request, zipfile
+import getpass, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request, zipfile
 
 HOME = pathlib.Path.home()
 RAW = 'https://raw.githubusercontent.com/sistemabritto/crm-wizard/' + os.getenv('BRITTO_REF', 'main')
@@ -15,6 +15,48 @@ def fetch(url, data=None, headers=None):
         result = r.read(52428801)
     if len(result) > 52428800: raise ValueError('resposta grande demais')
     return result
+
+def perguntar(texto):
+    # Sem teclado (entrada fechada), vale a resposta padrão.
+    try: return input(texto)
+    except EOFError: print(); return ''
+
+def ler_segredo(texto):
+    # Uso real: sem eco. Só no teste automático, com entrada por pipe, lê a linha normal
+    # (no Windows o getpass lê o console e ignoraria o pipe).
+    if TEST and not sys.stdin.isatty(): return perguntar(texto)
+    return getpass.getpass(texto)
+
+def id_computador():
+    # Mesma conta do britto-local: sha256(conteúdo do machine-id + "britto\n"), para o
+    # mesmo computador não gastar duas vagas. Mac usa o IOPlatformUUID e Windows o MachineGuid,
+    # que não mudam com a rede. O servidor recebe só o resumo.
+    base = None
+    if sys.platform == 'darwin':
+        out = subprocess.run(['ioreg','-rd1','-c','IOPlatformExpertDevice'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True).stdout
+        m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+        if m: base = m.group(1) + '\n'
+    elif os.name == 'nt':
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography', 0, winreg.KEY_READ | getattr(winreg,'KEY_WOW64_64KEY',0)) as k:
+                base = str(winreg.QueryValueEx(k, 'MachineGuid')[0]) + '\n'
+        except OSError: base = None
+    else:
+        try: base = pathlib.Path('/etc/machine-id').read_text()
+        except OSError: base = None
+    if not base:
+        import socket; base = socket.gethostname() + '\n'
+    return hashlib.sha256((base + 'britto\n').encode()).hexdigest()
+
+ERROS_PACOTE = {
+    400: 'não foi possível identificar este computador.',
+    401: 'chave não encontrada. Confira se copiou a chave inteira do e-mail da compra.',
+    402: 'sua chave é de uma edição anterior. Faça a atualização em sistemabritto.com.br e rode de novo.',
+    403: 'esta chave está bloqueada. Fale com o suporte.',
+    409: 'esta chave já está em uso no número máximo de computadores. Fale com o suporte para liberar uma vaga.',
+    429: 'muitas tentativas seguidas. Espere alguns minutos e rode de novo.',
+}
 
 def install_zip(blob, paid=False):
     import io, stat
@@ -52,21 +94,23 @@ def main():
         public = fetch('https://github.com/sistemabritto/crm-wizard/archive/refs/heads/'+os.getenv('BRITTO_REF','main')+'.zip')
     install_zip(public)
     print('1) Já comprei: ativar   2) Continuar com skills grátis')
-    choice=input('Escolha [2]: ').strip()
+    choice=perguntar('Escolha [2]: ').strip()
     if choice == '1':
-        key=getpass.getpass('Chave da compra (não aparece): ')
+        key=ler_segredo('Chave da compra (não aparece): ')
         key=re.sub('[^A-Z0-9]','',key.upper())
         if not re.fullmatch(r'BRITTO[A-Z2-7]{20}',key): raise ValueError('chave de compra inválida')
         key='BRITTO-'+key[6:]
-        machine=hashlib.sha256((str(HOME)+'|'+os.uname().nodename if hasattr(os,'uname') else str(HOME)+'|'+os.getenv('COMPUTERNAME','')).encode()).hexdigest()
+        machine=id_computador()
         url=os.getenv('BRITTO_LICENCA','https://licenca.sistemabritto.com.br').rstrip('/')+'/v1/pacote'
-        paid=fetch(url,json.dumps({'chave':key,'maquina':machine}).encode(),{'Content-Type':'application/json'})
+        try: paid=fetch(url,json.dumps({'chave':key,'maquina':machine}).encode(),{'Content-Type':'application/json'})
+        except urllib.error.HTTPError as e:
+            raise ValueError(ERROS_PACOTE.get(e.code,'o servidor da licença respondeu erro %d. Tente de novo mais tarde.' % e.code))
         install_zip(paid, True)
         print('Skills pagas instaladas.')
     print('Quer usar IA gratuita? (OpenRouter ou NVIDIA)')
-    choice=input('1) OpenRouter  2) NVIDIA  [Enter para pular]: ').strip()
+    choice=perguntar('1) OpenRouter  2) NVIDIA  [Enter para pular]: ').strip()
     if choice in ('1','2'):
-        key=getpass.getpass('Cole sua chave (não aparece): ')
+        key=ler_segredo('Cole sua chave (não aparece): ')
         if not re.fullmatch(r'[A-Za-z0-9._-]+',key): raise ValueError('formato de chave inválido')
         base=('https://openrouter.ai/api' if choice=='1' else 'https://integrate.api.nvidia.com')
         auth={'Authorization':'Bearer '+key}

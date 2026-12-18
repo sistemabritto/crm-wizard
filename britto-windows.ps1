@@ -4,8 +4,16 @@ $ErrorActionPreference = 'Stop'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('britto-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $python) { throw 'Instale Python 3 para Windows e rode novamente.' }
+    # O 'python' da Microsoft Store é só um atalho que abre a loja; testamos se o Python roda de verdade.
+    $pyCmd = $null; $pyArgs = @()
+    foreach ($c in 'py -3', 'python', 'python3') {
+        $parts = $c -split ' '
+        $exe = $parts[0]; $a = @($parts | Select-Object -Skip 1)
+        if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
+        try { & $exe @a -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' 2>$null | Out-Null } catch { continue }
+        if ($LASTEXITCODE -eq 0) { $pyCmd = $exe; $pyArgs = $a; break }
+    }
+    if (-not $pyCmd) { throw 'Falta o Python 3. Instale pelo python.org (marque "Add python.exe to PATH"), feche e abra o PowerShell e rode de novo.' }
     if ($env:BRITTO_TESTE -ne '1') {
         if (-not [Environment]::Is64BitOperatingSystem) { throw 'O OpenBot requer Windows x64.' }
         $release = Invoke-RestMethod 'https://api.github.com/repos/nightly-labs/openbot/releases/latest'
@@ -23,6 +31,6 @@ try {
         $ref = if ($env:BRITTO_REF) { $env:BRITTO_REF } else { 'main' }
         Invoke-WebRequest "https://raw.githubusercontent.com/sistemabritto/crm-wizard/$ref/lib/instalador-portatil.py" -OutFile $local
     }
-    & $python.Source $local
+    & $pyCmd @pyArgs $local
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível preparar as skills e o time.' }
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
