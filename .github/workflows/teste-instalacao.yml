@@ -107,6 +107,6 @@ jobs:
           [ "$(grep -c 'já existia' /tmp/2.out)" = 15 ]
           [ "$(stat -c %a ~/.config/environment.d/90-britto.conf)" = 600 ]
           if grep -rqs chave-postiz-teste ~/.claude.json ~/.codex ~/.cursor/mcp.json ~/.config/opencode ~/.hermes/config.yaml; then echo '✘ chave copiada'; exit 1; fi
-          for d in ~/.agents ~/.claude ~/.hermes; do [ -f $d/skills/skill-teste/SKILL.md ] && [ -f $d/skills/site-trackeado/SKILL.md ]; done
+          for d in ~/.agents ~/.claude ~/.hermes; do [ -f $d/skills/skill-teste/SKILL.md ] && [ -f $d/skills/radar-de-mercado/SKILL.md ]; done
           [ "$(grep -c '0 novas, 2 já' /tmp/2.out)" = 3 ]
           ./britto-local --status

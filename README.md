@@ -11,7 +11,7 @@ Fork do [SetupOrion](https://github.com/oriondesign2015/SetupOrion) (MIT) da **O
 sudo -i
 bash <(curl -sSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto)
 ```
-O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dependências, Docker e Swarm. Depois segue direto pelos passos, sem menu:
+O wizard abre com a logo do Sistema Britto, atualiza o servidor e instala as dependências, Docker e Swarm. Depois abre o menu: com as setas, Enter em **Instalar ou continuar** e ele segue sozinho pelos passos (`britto-wizard instalar` vai direto):
 
 1. **Traefik + Portainer**, com HTTPS automático e admin criado sozinho.
 2. **CRM:** `evo-britto-crm` (serviços, infoprodutos e quem vende pelo WhatsApp). O `evo-jud-crm` saiu do menu em 07/12/2026; as instalações jurídicas que já existem continuam funcionando com `britto-wizard`.
@@ -75,7 +75,7 @@ Para rodar: aba **Actions › teste-instalacao › Run workflow**.
 - MCP no Claude Code e no Codex;
 - tokens de pixel, API de Conversões e Google Ads para o painel `/trafego`.
 
-A skill [`skills/site-trackeado`](skills/site-trackeado/SKILL.md) cria o site no GitHub já rastreado.
+A skill `site-trackeado`, do pacote pago, cria o site no GitHub já rastreado ([o que ela faz](docs/09-site-trackeado.md)).
 
 ## Estrutura
 ```
@@ -87,9 +87,25 @@ infra/                     Traefik + Portainer
 social/                    OpenReply e Postiz: stacks, imagens e credenciais
 crm/evo-jud-crm/           stacks, imagens, env.example, templates/, processor-patch/
 docs/                      materiais
-skills/site-trackeado/     skill do Claude Code para o site
+skills/                    skills grátis (Radar e primeiros passos)
 ```
 Para um nicho novo, crie `crm/evo-<nicho>-crm/` com o mesmo formato e ative-o na lista `CRMS` do `BrittoWizard`.
 
 ## Licença
 MIT, igual ao SetupOrion. Mantenha os créditos à OrionDesign e ao Sistema Britto.
+
+## Time no seu computador
+
+Instale com `wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-local | bash`. Depois abra `britto` e escolha **Já comprei: ativar** para informar a chave. No grátis, o Radar ajuda a começar.
+
+| Agente | Faz | Skills |
+|---|---|---|
+| Britto | estratégia, expansão, foco e decisões | expansao-comercial, coach-wizard; crm-relacionamento no grau 4 |
+| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard |
+| Social Media | redes e peças | postiz-wizard, slides-wizard, design-wizard |
+| Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
+| Web Designer | sites, domínio e hospedagem | site-trackeado, funil-wizard, design-wizard, devops-wizard |
+| Gestor de Tráfego | anúncios; pede medição ao Mr Tracker | meta-ads-traffic-manager |
+| Mr Tracker (extra) | origem dos contatos e vendas, inclusive WhatsApp | rastreamento-avancado |
+
+Veja a [instalação e importação do time](docs/11-seu-computador.md).
