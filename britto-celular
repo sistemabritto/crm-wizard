@@ -1,0 +1,20 @@
+#!/bin/bash
+# Servidor Ubuntu/Debian: usar como root.
+{
+if [ -z "${BASH_SOURCE[0]:-}" ] && [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then exec </dev/tty; fi
+set -eu
+[ "$(id -u)" = 0 ] || { echo 'Execute como root na VPS.' >&2; exit 1; }
+command -v python3 >/dev/null || { echo 'Instale Python 3 e tente novamente.' >&2; exit 1; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+if [ "${BRITTO_TESTE:-}" != 1 ] && ! command -v openbot >/dev/null; then
+  curl -fsSL https://raw.githubusercontent.com/openbot-hub/openbot/main/scripts/install-server.sh -o "$tmp/server.sh"
+  bash "$tmp/server.sh"
+fi
+base=$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd)
+if [ -f "$base/lib/instalador-portatil.py" ]; then python3 "$base/lib/instalador-portatil.py"; else
+ curl -fsSL "https://raw.githubusercontent.com/sistemabritto/crm-wizard/${BRITTO_REF:-main}/lib/instalador-portatil.py" -o "$tmp/instalador-portatil.py"
+ python3 "$tmp/instalador-portatil.py"
+fi
+echo 'Execute sudo openbot login. No OpenBot, abra Settings › Mobile Connect e pareie o celular.'
+echo 'Copie o ZIP informado para o celular ou computador e importe-o no app conectado ao servidor.'
+}

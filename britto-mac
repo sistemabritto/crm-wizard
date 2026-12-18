@@ -1,0 +1,33 @@
+#!/bin/bash
+# macOS 13+: curl -fsSL https://raw.githubusercontent.com/sistemabritto/crm-wizard/main/britto-mac | bash
+{
+if [ -z "${BASH_SOURCE[0]:-}" ] && [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then exec </dev/tty; fi
+set -eu
+python3 -c pass >/dev/null 2>&1 || { echo 'Falta o Python 3. Rode: xcode-select --install (ou instale pelo python.org) e rode este comando de novo.' >&2; exit 1; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+if [ "${BRITTO_TESTE:-}" != 1 ]; then
+  case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) echo 'Mac sem versão compatível.' >&2; exit 1 ;; esac
+  curl -fsSL https://api.github.com/repos/nightly-labs/openbot/releases/latest -o "$tmp/release.json"
+  python3 - "$tmp/release.json" "$arch" > "$tmp/asset" <<'PY'
+import json,re,sys
+for a in json.load(open(sys.argv[1]))['assets']:
+ if a['name'].endswith('.dmg') and re.search(r'(^|[-_])'+sys.argv[2]+r'([-.])',a['name'],re.I) and re.fullmatch(r'sha256:[0-9a-f]{64}',a.get('digest') or ''):
+  print(a['browser_download_url']); print(a['digest'][7:]); break
+else: sys.exit('DMG compatível com checksum não encontrado')
+PY
+  url=$(sed -n '1p' "$tmp/asset"); sum=$(sed -n '2p' "$tmp/asset")
+  curl -fL --proto '=https' --proto-redir '=https' "$url" -o "$tmp/openbot.dmg"
+  [ "$(shasum -a 256 "$tmp/openbot.dmg" | cut -d ' ' -f1)" = "$sum" ] || { echo 'Checksum incorreto' >&2; exit 1; }
+  mkdir "$tmp/mount"; hdiutil attach -nobrowse -readonly -mountpoint "$tmp/mount" "$tmp/openbot.dmg"
+  app=$(find "$tmp/mount" -maxdepth 1 -name '*.app' -print -quit)
+  [ -n "$app" ] || { hdiutil detach "$tmp/mount"; exit 1; }
+  if [ -e /Applications/"$(basename "$app")" ]; then echo 'OpenBot já existe em /Applications; mantendo o aplicativo.'; else ditto "$app" /Applications/"$(basename "$app")"; fi
+  hdiutil detach "$tmp/mount"
+fi
+base=
+if [ -n "${BASH_SOURCE[0]:-}" ]; then base=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd); fi
+if [ -n "$base" ] && [ -f "$base/lib/instalador-portatil.py" ]; then python3 "$base/lib/instalador-portatil.py"; else
+  curl -fsSL "https://raw.githubusercontent.com/sistemabritto/crm-wizard/${BRITTO_REF:-main}/lib/instalador-portatil.py" -o "$tmp/instalador-portatil.py"
+  python3 "$tmp/instalador-portatil.py"
+fi
+}
