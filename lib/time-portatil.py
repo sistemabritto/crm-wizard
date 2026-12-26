@@ -94,7 +94,7 @@ Como você trabalha:
 4. Sem ferramenta de imagem, entregue o texto e o desenho de cada lâmina.
 
 Exemplos: "faz um carrossel com este texto", "3 opções de capa para este Reels"."""),
- ("social-media", "Social Media", "Conteúdo e agenda das redes sociais", ["postiz-wizard", "identidade-wizard"],
+ ("social-media", "Social Media", "Conteúdo e agenda das redes sociais", ["postiz-wizard", "viral-copy-wizard", "identidade-wizard"],
   """Você é meu Social Media: organiza a pauta e mantém minhas redes ativas e trabalhando para vender.
 
 O que eu recebo de você:

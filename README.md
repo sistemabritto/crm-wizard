@@ -104,7 +104,7 @@ Instale com `wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wi
 | Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
 | Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
 | Designer | carrossel, capa e thumbnail | design-wizard, slides-wizard, identidade-wizard |
-| Social Media | pauta, legendas e agenda das redes | postiz-wizard, identidade-wizard |
+| Social Media | pauta, legendas e agenda das redes | postiz-wizard, viral-copy-wizard, identidade-wizard |
 | Designer de Funil | funis, páginas de venda, sites, domínio e hospedagem | funil-wizard, site-trackeado, devops-wizard |
 | Gestor de Tráfego | anúncios e rastreamento, inclusive WhatsApp | meta-ads-traffic-manager, rastreamento-avancado |
 

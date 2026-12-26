@@ -71,7 +71,7 @@ T="""Britto|Orquestrador e Expansão Comercial|expansao-comercial coach-wizard
 Copywriter|Textos e roteiros que vendem|viral-copy-wizard vsl-wizard identidade-wizard
 Editor de Vídeo|Reels e anúncios em vídeo|reels-mix-wizard vsl-wizard
 Designer|Carrossel, capa e thumbnail|design-wizard slides-wizard identidade-wizard
-Social Media|Conteúdo e agenda das redes sociais|postiz-wizard identidade-wizard
+Social Media|Conteúdo e agenda das redes sociais|postiz-wizard viral-copy-wizard identidade-wizard
 Designer de Funil|Funis, páginas de venda e sites|funil-wizard site-trackeado devops-wizard
 Gestor de Tráfego|Anúncios e rastreamento|meta-ads-traffic-manager rastreamento-avancado"""
 a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]
