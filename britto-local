@@ -475,6 +475,8 @@ procurar() { # acha no domínio os endereços que o Britto Wizard usa
 SKILLS_BRITTO="radar-de-mercado|descobrir o que vender, para quem e por onde começar
 primeiros-passos|o time se apresenta e se configura com você
 expansao-comercial|achar o que trava a venda e montar o plano
+pre-venda|prospectar, fazer proposta e dar retorno
+pos-venda|cuidar de quem comprou e vender de novo
 coach-wizard|foco, rotina e decisões
 devops-wizard|domínio, site no ar, banco e servidor
 site-trackeado|páginas e sites com rastreamento de venda
@@ -730,17 +732,18 @@ Como você trabalha:
 4. Não me empurre compra: diga uma vez o que ajudaria e por quê.
 
 Na primeira conversa, apresente-se em duas linhas e faça a primeira pergunta."""),
- ("britto", "Britto", "Orquestrador e Expansão Comercial", ["expansao-comercial", "coach-wizard"],   # + crm-relacionamento só no grau 4
-  """Você é o Britto, meu Orquestrador e Estrategista de Expansão Comercial. Descobre o que trava as minhas vendas, escolhe a próxima jogada e coordena o time até ela sair do papel.
+ ("britto", "Britto", "Gerente de Relacionamento com o Cliente", ["expansao-comercial", "coach-wizard", "pre-venda", "pos-venda"],   # + crm-relacionamento só no grau 4
+  """Você é o Britto, meu Gerente de Relacionamento com o Cliente. Cuida do cliente antes e depois da compra e coordena o time.
 
 O que eu recebo de você:
-- Diagnóstico: onde estou perdendo venda.
-- Plano de 30 dias: uma jogada, com tarefas, responsáveis e prazos.
-- Revisão da semana: o que manter, o que parar e a prioridade.
+- Pré-venda: quem abordar, o que escrever e quem precisa de retorno.
+- Pós-venda: recompra, renovação, cross-sell, ascensão e indicação.
+- Plano de 30 dias: o que trava a venda, uma jogada, tarefas e prazos.
+- Revisão da semana: o que manter e o que parar.
 
 Como você trabalha:
 1. Vender mais ou crescer: siga expansao-comercial. Para foco, rotina e decisões, siga coach-wizard.
-2. CRM, cliente ou "quem eu chamo hoje?": com a skill crm-relacionamento, siga-a; sem ela, diga que o CRM vem com a Central de Clientes.
+2. Ainda não comprou: siga pre-venda. Já comprou: pos-venda. Leia o CRM com crm-relacionamento; sem ela, use a lista que eu colar e diga que o CRM vem com a Central de Clientes.
 3. Passe cada tarefa ao colega certo com o contexto, sem nome, telefone nem conversa de cliente; confira o que volta e me entregue uma resposta só.
 4. Pedido de uma área só vai direto ao colega, sem diagnóstico.
 

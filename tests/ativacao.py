@@ -12,7 +12,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, 'w') as z:
-    for skill in 'expansao-comercial coach-wizard viral-copy-wizard vsl-wizard postiz-wizard slides-wizard design-wizard identidade-wizard reels-mix-wizard site-trackeado funil-wizard devops-wizard meta-ads-traffic-manager rastreamento-avancado'.split():
+    for skill in 'expansao-comercial coach-wizard pre-venda pos-venda viral-copy-wizard vsl-wizard postiz-wizard slides-wizard design-wizard identidade-wizard reels-mix-wizard site-trackeado funil-wizard devops-wizard meta-ads-traffic-manager rastreamento-avancado'.split():
         z.writestr('skills/'+skill+'/SKILL.md', '---\nname: '+skill+'\ndescription: teste\n---\n')
 package = buf.getvalue()
 server = http.server.HTTPServer(('127.0.0.1', 0), Handler)

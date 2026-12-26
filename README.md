@@ -100,7 +100,7 @@ Instale com `wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wi
 
 | Agente | Faz | Skills |
 |---|---|---|
-| Britto | estratégia, expansão, foco e decisões | expansao-comercial, coach-wizard; crm-relacionamento no grau 4 |
+| Britto | relacionamento com o cliente, antes e depois da compra, e coordenação do time | expansao-comercial, coach-wizard, pre-venda, pos-venda; crm-relacionamento no grau 4 |
 | Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
 | Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
 | Designer | carrossel, capa e thumbnail | design-wizard, slides-wizard, identidade-wizard |

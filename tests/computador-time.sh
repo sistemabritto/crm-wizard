@@ -5,7 +5,7 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd); SCRIPT=${SCRIPT:-$RAIZ/britto-local}; ER
 certo() { echo "  ✔ $1"; }; ruim() { echo "  ✘ $1"; ERROS=$((ERROS + 1)); }
 confere() { local d=$1; shift; if "$@" >/dev/null 2>&1; then certo "$d"; else ruim "$d"; fi; }
 nega() { ! "$@"; }
-PAGAS="expansao-comercial coach-wizard devops-wizard viral-copy-wizard vsl-wizard slides-wizard design-wizard identidade-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado site-trackeado"
+PAGAS="expansao-comercial coach-wizard pre-venda pos-venda devops-wizard viral-copy-wizard vsl-wizard slides-wizard design-wizard identidade-wizard reels-mix-wizard postiz-wizard funil-wizard meta-ads-traffic-manager rastreamento-avancado site-trackeado"
 
 casa() {
   [ -z "${T:-}" ] || rm -rf "$T"
@@ -67,7 +67,7 @@ confere "termina bem" [ "$RC" = 0 ]
 TODOS="britto copywriter editor-de-video designer social-media designer-de-funil gestor-de-trafego"
 confere "7 agentes pagos no arquivo" [ "$(agentes)" = "$TODOS" ]
 confere "nome, título e skills iguais aos do pacote do Muse, OpenBot e Grok Bot" python3 -I -c 'import json,sys,zipfile
-T="""Britto|Orquestrador e Expansão Comercial|expansao-comercial coach-wizard
+T="""Britto|Gerente de Relacionamento com o Cliente|expansao-comercial coach-wizard pre-venda pos-venda
 Copywriter|Textos e roteiros que vendem|viral-copy-wizard vsl-wizard identidade-wizard
 Editor de Vídeo|Reels e anúncios em vídeo|reels-mix-wizard vsl-wizard
 Designer|Carrossel, capa e thumbnail|design-wizard slides-wizard identidade-wizard
@@ -82,9 +82,9 @@ confere "Linux, Mac e Windows usam a mesma lista" diff "$RAIZ/lib/time-portatil.
 confere "o arquivo segue as regras do OpenBot" regras "$(Z)"
 confere "só o dono lê o arquivo" [ "$(stat -c %a "$(Z)")" = 600 ]
 confere "sem sobra de arquivo temporário" nega compgen -G "$H/Downloads/.britto*"
-confere "mostra as 16 skills" diz "Skills instaladas: 16"
+confere "mostra as 18 skills" diz "Skills instaladas: 18"
 confere "mostra o que cada skill faz" diz "roteiros, legendas e textos que vendem"
-confere "Britto é o orquestrador, com a skill dele, sem o CRM e com o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[0]; assert b["title"]=="Orquestrador e Expansão Comercial" and b["skills"][0].endswith("/expansao-comercial") and not any(x.endswith("/crm-relacionamento") for x in b["skills"]) and all("- "+x["name"]+":" in b["description"] for x in a if x is not b) and "- Britto" not in b["description"]' "$(Z)"
+confere "Britto é o orquestrador, com a skill dele, sem o CRM e com o time na ponta da língua" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; b=a[0]; assert b["title"]=="Gerente de Relacionamento com o Cliente" and b["skills"][0].endswith("/expansao-comercial") and not any(x.endswith("/crm-relacionamento") for x in b["skills"]) and all("- "+x["name"]+":" in b["description"] for x in a if x is not b) and "- Britto" not in b["description"]' "$(Z)"
 confere "os agentes pagos recebem as regras comuns" python3 -I -c 'import json,sys,zipfile; a=json.loads(zipfile.ZipFile(sys.argv[1]).read("openbot-import.json"))["agents"]; assert all("siga a skill primeiros-passos" in x["description"] for x in a)' "$(Z)"
 confere "com o time pago, quem recebe é o Britto" diz "mande um oi para o Britto"
 confere "diz onde importar" diz "Configurações do servidor › Importar"
@@ -109,7 +109,7 @@ confere "time completo: sem arquivo para importar" [ ! -e "$(Z)" ]
 confere "e não manda importar" nega diz "Importar"
 confere "diz que o time já está lá" diz "o time já está no OpenBot"
 roda --status
-confere "--status mostra skills e time" eval 'diz "Skills instaladas: 16" && diz "Time no OpenBot: Radar, Britto"'
+confere "--status mostra skills e time" eval 'diz "Skills instaladas: 18" && diz "Time no OpenBot: Radar, Britto"'
 
 echo meu > "$(Z)"; tudo
 confere "arquivo da pessoa com o mesmo nome é guardado" grep -qx meu "$(Z)".antes-britto-*
@@ -168,7 +168,7 @@ import json, sqlite3, sys
 b = sqlite3.connect(sys.argv[1]); b.execute("update projection_agents set agent_json=? where agent_json like '%Britto%'", (json.dumps({"name": "Britto", "workspacePath": sys.argv[2]}),)); b.commit()
 PY
 mkdir -p "$T/ws2"; tudo
-confere "quem já tinha o Britto ganha a frase com a skill do CRM" diz 'Britto: "Instale em você as skills de ~/.agents/skills: expansao-comercial, coach-wizard, crm-relacionamento, primeiros-passos"'
+confere "quem já tinha o Britto ganha a frase com a skill do CRM" diz 'Britto: "Instale em você as skills de ~/.agents/skills: expansao-comercial, coach-wizard, pre-venda, pos-venda, crm-relacionamento, primeiros-passos"'
 
 echo "5. Banco do OpenBot ilegível e computador sem OpenBot"
 casa; mkdir -p "$H/.config/OpenBot"; echo lixo > "$H/.config/OpenBot/openbot.db"; tudo
