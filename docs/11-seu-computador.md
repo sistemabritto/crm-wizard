@@ -37,14 +37,14 @@ O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma ve
 | Agente | Faz | Skills |
 |---|---|---|
 | Britto | estratégia, expansão, foco e decisões | expansao-comercial, coach-wizard; crm-relacionamento no grau 4 |
-| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard |
-| Social Media | redes e peças | postiz-wizard, slides-wizard, design-wizard |
+| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
 | Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
-| Web Designer | sites, domínio e hospedagem | site-trackeado, funil-wizard, design-wizard, devops-wizard |
-| Gestor de Tráfego | anúncios; pede medição ao Mr Tracker | meta-ads-traffic-manager |
-| Mr Tracker (extra) | origem dos contatos e vendas, inclusive WhatsApp | rastreamento-avancado |
+| Designer | carrossel, capa e thumbnail | design-wizard, slides-wizard, identidade-wizard |
+| Social Media | pauta, legendas e agenda das redes | postiz-wizard, identidade-wizard |
+| Designer de Funil | funis, páginas de venda, sites, domínio e hospedagem | funil-wizard, site-trackeado, devops-wizard |
+| Gestor de Tráfego | anúncios e rastreamento, inclusive WhatsApp | meta-ads-traffic-manager, rastreamento-avancado |
 
-No grátis, só o Radar entra no arquivo. No pago, o arquivo traz os sete acima que ainda faltam no OpenBot. O CRM só entra no Britto com a Central de Clientes. Coach e DevOps foram unidos ao Britto e ao Web Designer; agentes antigos não são apagados. Financeiro e Jurídico saiu do time. Nenhum agente publica, envia, gasta ou apaga sem seu sim. O arquivo leva skills pagas: não repasse.
+No grátis, só o Radar entra no arquivo. No pago, o arquivo traz os sete acima que ainda faltam no OpenBot. O CRM só entra no Britto com a Central de Clientes. Coach e DevOps foram unidos ao Britto e ao Designer de Funil; o Web Designer virou Designer de Funil e o rastreamento do Mr Tracker passou ao Gestor de Tráfego. Agentes antigos não são apagados: renomeie o Web Designer e, se quiser, apague o Mr Tracker. Financeiro e Jurídico saiu do time. Nenhum agente publica, envia, gasta ou apaga sem seu sim. O arquivo leva skills pagas: não repasse.
 
 ## Conexões
 

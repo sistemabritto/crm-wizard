@@ -101,11 +101,11 @@ Instale com `wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wi
 | Agente | Faz | Skills |
 |---|---|---|
 | Britto | estratégia, expansão, foco e decisões | expansao-comercial, coach-wizard; crm-relacionamento no grau 4 |
-| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard |
-| Social Media | redes e peças | postiz-wizard, slides-wizard, design-wizard |
+| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
 | Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
-| Web Designer | sites, domínio e hospedagem | site-trackeado, funil-wizard, design-wizard, devops-wizard |
-| Gestor de Tráfego | anúncios; pede medição ao Mr Tracker | meta-ads-traffic-manager |
-| Mr Tracker (extra) | origem dos contatos e vendas, inclusive WhatsApp | rastreamento-avancado |
+| Designer | carrossel, capa e thumbnail | design-wizard, slides-wizard, identidade-wizard |
+| Social Media | pauta, legendas e agenda das redes | postiz-wizard, identidade-wizard |
+| Designer de Funil | funis, páginas de venda, sites, domínio e hospedagem | funil-wizard, site-trackeado, devops-wizard |
+| Gestor de Tráfego | anúncios e rastreamento, inclusive WhatsApp | meta-ads-traffic-manager, rastreamento-avancado |
 
 Veja a [instalação e importação do time](docs/11-seu-computador.md).

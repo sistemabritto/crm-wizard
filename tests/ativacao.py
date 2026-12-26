@@ -12,7 +12,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, 'w') as z:
-    for skill in 'expansao-comercial coach-wizard viral-copy-wizard vsl-wizard postiz-wizard slides-wizard design-wizard reels-mix-wizard site-trackeado funil-wizard devops-wizard meta-ads-traffic-manager rastreamento-avancado'.split():
+    for skill in 'expansao-comercial coach-wizard viral-copy-wizard vsl-wizard postiz-wizard slides-wizard design-wizard identidade-wizard reels-mix-wizard site-trackeado funil-wizard devops-wizard meta-ads-traffic-manager rastreamento-avancado'.split():
         z.writestr('skills/'+skill+'/SKILL.md', '---\nname: '+skill+'\ndescription: teste\n---\n')
 package = buf.getvalue()
 server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as d:
         assert expected in run.stdout, (expected, run.stdout, run.stderr)
     z = zipfile.ZipFile(home/'Downloads/time-britto-openbot.zip')
     agents = json.loads(z.read('openbot-import.json'))['agents']
-    assert {a['key'] for a in agents} == set('britto copywriter social-media editor-de-video web-designer gestor-de-trafego mr-tracker'.split())
+    assert [a['key'] for a in agents] == 'britto copywriter editor-de-video designer social-media designer-de-funil gestor-de-trafego'.split()
     assert (home/'.agents/skills/coach-wizard/SKILL.md').is_file()
 server.shutdown()
 print('TUDO CERTO: chave boa, inválida, limite e sete agentes')
