@@ -12,7 +12,7 @@ O comando é igual para todo mundo e abre um **menu**: setas para escolher, Ente
 |---|---|
 | **Instalar tudo** | o caminho completo, com as perguntas abaixo |
 | **Já comprei: ativar** | instala as skills pagas com a sua chave (`BRITTO-…`) ou a senha que recebeu |
-| **Pedir algo à IA** | você escreve o que quer e a sua IA abre já no papel do Britto, com as skills |
+| **Pedir algo à IA** | você escreve o que quer e a sua IA abre já no papel do Gerente de Relacionamento, com as skills |
 | **Falar com meu time** | escolhe com quem falar: Copywriter, Social Media, Gestor de Tráfego… |
 | **Deixar o time no jeito** | o time se apresenta, mostra o que sabe fazer e liga suas contas com você, uma por vez |
 | **Ligar na minha VPS** | acha e liga o CRM, o Postiz e o OpenReply |
@@ -32,19 +32,19 @@ O comando deixa `time-britto-openbot.zip` na pasta Downloads. No OpenBot, uma ve
 
 1. Clique no nome do computador, no alto da barra lateral › **Configurações do servidor** › **Importar** › **Grok Bot** (é o formato do arquivo; pule os passos 1 e 2 da tela).
 2. **Escolher arquivo de exportação** › `time-britto-openbot.zip` › confira e clique em **Importar**.
-3. Mande um oi para o **Radar**: ele descobre com você o que vender, para quem e o que fazer hoje. Com o pacote pago, fale com o **Britto**, que comanda o time.
+3. Mande um oi para o **Radar**: ele descobre com você o que vender, para quem e o que fazer hoje. Com o pacote pago, fale com o **Gerente de Relacionamento**, que coordena o time.
 
 | Agente | Faz | Skills |
 |---|---|---|
-| Britto | relacionamento com o cliente, antes e depois da compra, e coordenação do time | expansao-comercial, coach-wizard, pre-venda, pos-venda; crm-relacionamento no grau 4 |
-| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
-| Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
-| Designer | carrossel, capa e thumbnail | design-wizard, slides-wizard, identidade-wizard |
+| Diretor de Arte | manual de identidade, ensaio dirigido, capas e carrosséis | design-wizard, slides-wizard, identidade-wizard |
+| Estrategista de Funil | funil, conta do anúncio, páginas de venda, site e hospedagem | funil-wizard, site-trackeado, devops-wizard |
+| Copywriter | posicionamento, perfil, textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
+| Videomaker | roteiro de gravação, Reels e vídeos de oferta | reels-mix-wizard, vsl-wizard |
 | Social Media | pauta, legendas e agenda das redes | postiz-wizard, viral-copy-wizard, identidade-wizard |
-| Designer de Funil | funis, páginas de venda, sites, domínio e hospedagem | funil-wizard, site-trackeado, devops-wizard |
 | Gestor de Tráfego | anúncios e rastreamento, inclusive WhatsApp | meta-ads-traffic-manager, rastreamento-avancado |
+| Gerente de Relacionamento | clientes antes e depois da compra, CRM e coordenação do time | expansao-comercial, coach-wizard, pre-venda, pos-venda, crm-relacionamento |
 
-No grátis, só o Radar entra no arquivo. No pago, o arquivo traz os sete acima que ainda faltam no OpenBot. O CRM só entra no Britto com a Central de Clientes. Coach e DevOps foram unidos ao Britto e ao Designer de Funil; o Web Designer virou Designer de Funil e o rastreamento do Mr Tracker passou ao Gestor de Tráfego. Agentes antigos não são apagados: renomeie o Web Designer e, se quiser, apague o Mr Tracker. Financeiro e Jurídico saiu do time. Nenhum agente publica, envia, gasta ou apaga sem seu sim. O arquivo leva skills pagas: não repasse.
+No grátis, só o Radar entra no arquivo. No pago, o arquivo traz os sete acima que ainda faltam no OpenBot. Sem CRM ligado, o Gerente de Relacionamento trabalha com a lista que você colar. **Mudaram de nome:** Britto (Gerente de Relacionamento), Designer (Diretor de Arte), Editor de Vídeo (Videomaker) e Designer de Funil ou Web Designer (Estrategista de Funil). Quem tem o antigo não ganha outro igual: para receber o novo, renomeie o antigo no OpenBot (ex.: Britto antigo) e rode de novo. Nada é apagado. O rastreamento do Mr Tracker passou ao Gestor de Tráfego; Coach e DevOps foram unidos ao Gerente de Relacionamento e ao Estrategista de Funil; Financeiro e Jurídico saiu do time. Nenhum agente publica, envia, gasta ou apaga sem seu sim. O arquivo leva skills pagas: não repasse.
 
 ## Conexões
 

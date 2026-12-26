@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as d:
         assert expected in run.stdout, (expected, run.stdout, run.stderr)
     z = zipfile.ZipFile(home/'Downloads/time-britto-openbot.zip')
     agents = json.loads(z.read('openbot-import.json'))['agents']
-    assert [a['key'] for a in agents] == 'britto copywriter editor-de-video designer social-media designer-de-funil gestor-de-trafego'.split()
+    assert [a['key'] for a in agents] == 'diretor-de-arte estrategista-de-funil copywriter videomaker social-media gestor-de-trafego gerente-de-relacionamento'.split()
     assert (home/'.agents/skills/coach-wizard/SKILL.md').is_file()
 server.shutdown()
 print('TUDO CERTO: chave boa, inválida, limite e sete agentes')
