@@ -56,7 +56,7 @@ ERROS_PACOTE = {
     401: 'chave não encontrada. Confira se copiou a chave inteira do e-mail da compra.',
     402: 'sua chave é de uma edição anterior. Faça a atualização em sistemabritto.com.br e rode de novo.',
     403: 'esta chave está bloqueada. Fale com o suporte.',
-    409: 'esta chave já está em uso no número máximo de computadores. Fale com o suporte para liberar uma vaga.',
+    409: 'esta chave já foi ativada em outro lugar. Para mudar de lugar, chame no direct do @sistemabritto.',
     429: 'muitas tentativas seguidas. Espere alguns minutos e rode de novo.',
 }
 

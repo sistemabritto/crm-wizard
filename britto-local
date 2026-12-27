@@ -542,7 +542,7 @@ pacote_chave() { # pacote_chave CHAVE arquivo.zip: baixa o pacote com a chave da
     401) erro "essa chave não existe; confira e tente de novo" ;;
     402) erro "essa chave é de uma edição anterior: o menu Comprar por Pix tem o preço menor de atualização" ;;
     403) erro "essa chave está bloqueada; fale com quem vendeu" ;;
-    409) erro "essa chave já está em uso em outros computadores; fale com quem vendeu" ;;
+    409) erro "essa chave já foi ativada em outro lugar; para mudar de lugar, chame no direct do @sistemabritto" ;;
     000*) erro "sem conexão com o servidor das chaves; confira sua internet e tente de novo" ;;
     429) erro "muitas tentativas; aguarde e tente mais tarde" ;;
     *)   erro "o servidor das chaves está indisponível; tente mais tarde" ;;

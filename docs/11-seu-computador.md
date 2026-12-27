@@ -20,7 +20,7 @@ O comando é igual para todo mundo e abre um **menu**: setas para escolher, Ente
 **Instalar tudo** pergunta, em ordem:
 
 1. **Programas:** Enter instala todos, pelos instaladores oficiais.
-2. **Chave ou senha das skills pagas:** digite a que recebeu na compra (não aparece na tela) e ele baixa e instala as skills pagas. A chave serve em até 2 computadores e atualiza as skills sozinha, uma vez por semana. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
+2. **Chave ou senha das skills pagas:** digite a que recebeu na compra (não aparece na tela) e ele baixa e instala as skills pagas. A chave vale para um lugar só (este computador ou uma das IAs da página de instalação) e atualiza as skills sozinha, uma vez por semana. Enter instala só as grátis. Quem recebeu o `skills-*.zip` pode deixá-lo em `~/Downloads` e dar Enter.
 3. **Domínio do negócio** (ex.: `seudominio.com.br`): ele acha sozinho o CRM, o Postiz e o OpenReply que existirem ali. Ainda sem VPS? Enter e tudo fica pronto só no computador.
 4. **Chaves**, só do que existir. Postiz: **Settings › Public API**. OpenReply: página `/integrations` (vale até 90 dias; depois gere outra e rode de novo).
 
