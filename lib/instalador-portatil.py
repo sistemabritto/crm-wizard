@@ -6,6 +6,8 @@ HOME = pathlib.Path.home()
 RAW = 'https://raw.githubusercontent.com/sistemabritto/crm-wizard/' + os.getenv('BRITTO_REF', 'main')
 DEST = HOME / '.agents/skills'
 TEST = os.getenv('BRITTO_TESTE') == '1'
+# Onde o OpenBot guarda os agentes em cada sistema: é por aqui que o time não sai repetido.
+OPENBOT = {'darwin': HOME / 'Library/Application Support', 'win32': pathlib.Path(os.getenv('APPDATA') or HOME / 'AppData/Roaming')}.get(sys.platform, HOME / '.config') / 'OpenBot/openbot.db'
 
 def fetch(url, data=None, headers=None):
     if not (url.startswith('https://') or (TEST and url.startswith('http://127.0.0.1:'))):
@@ -54,7 +56,7 @@ ERROS_PACOTE = {
     401: 'chave não encontrada. Confira se copiou a chave inteira do e-mail da compra.',
     402: 'sua chave é de uma edição anterior. Faça a atualização em sistemabritto.com.br e rode de novo.',
     403: 'esta chave está bloqueada. Fale com o suporte.',
-    409: 'esta chave já está em uso no número máximo de computadores. Fale com o suporte para liberar uma vaga.',
+    409: 'esta chave já foi ativada em outro lugar. Para mudar de lugar, chame no direct do @sistemabritto.',
     429: 'muitas tentativas seguidas. Espere alguns minutos e rode de novo.',
 }
 
@@ -137,9 +139,14 @@ def main():
     else: code=fetch(RAW+'/lib/time-portatil.py')
     with tempfile.TemporaryDirectory() as d:
         p=pathlib.Path(d)/'time.py'; p.write_bytes(code)
-        result=subprocess.run([sys.executable,str(p),'zip',str(out),str(DEST),str(HOME/'.config/OpenBot/openbot.db'),''])
+        result=subprocess.run([sys.executable,str(p),'zip',str(out),str(DEST),str(OPENBOT),''])
         if result.returncode not in (0,3): raise RuntimeError('não foi possível montar o time')
-    print('No OpenBot: Configurações do servidor › Importar › Grok Bot. Arquivo:',out)
+        falta=subprocess.run([sys.executable,'-X','utf8',str(p),'sem-skill','',str(DEST),str(OPENBOT),''],stdout=subprocess.PIPE,encoding='utf-8').stdout
+    if result.returncode==3: print('O time já está no OpenBot: nada para importar.')
+    else: print('No OpenBot: Configurações do servidor › Importar › Grok Bot. Arquivo:',out)
+    if falta.strip(): print('No OpenBot, dê as skills novas a quem já estava lá (cole a frase na conversa de cada um):')
+    for linha in falta.splitlines():
+        quem,_,quais=linha.partition('|'); print('  %s: "Instale em você as skills de ~/.agents/skills: %s"' % (quem,quais))
 
 if __name__=='__main__':
     try: main()

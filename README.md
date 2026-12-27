@@ -100,12 +100,12 @@ Instale com `wget -nv -O- https://raw.githubusercontent.com/sistemabritto/crm-wi
 
 | Agente | Faz | Skills |
 |---|---|---|
-| Britto | estratégia, expansão, foco e decisões | expansao-comercial, coach-wizard; crm-relacionamento no grau 4 |
-| Copywriter | textos e roteiros | viral-copy-wizard, vsl-wizard |
-| Social Media | redes e peças | postiz-wizard, slides-wizard, design-wizard |
-| Editor de Vídeo | vídeos e Reels | reels-mix-wizard, vsl-wizard |
-| Web Designer | sites, domínio e hospedagem | site-trackeado, funil-wizard, design-wizard, devops-wizard |
-| Gestor de Tráfego | anúncios; pede medição ao Mr Tracker | meta-ads-traffic-manager |
-| Mr Tracker (extra) | origem dos contatos e vendas, inclusive WhatsApp | rastreamento-avancado |
+| Diretor de Arte | manual de identidade, ensaio dirigido, capas e carrosséis | design-wizard, slides-wizard, identidade-wizard |
+| Estrategista de Funil | funil, conta do anúncio, páginas de venda, site e hospedagem | funil-wizard, site-trackeado, devops-wizard |
+| Copywriter | posicionamento, perfil, textos e roteiros | viral-copy-wizard, vsl-wizard, identidade-wizard |
+| Videomaker | roteiro de gravação, Reels e vídeos de oferta | reels-mix-wizard, vsl-wizard |
+| Social Media | pauta, legendas e agenda das redes | postiz-wizard, viral-copy-wizard, identidade-wizard |
+| Gestor de Tráfego | anúncios e rastreamento, inclusive WhatsApp | meta-ads-traffic-manager, rastreamento-avancado |
+| Gerente de Relacionamento | clientes antes e depois da compra, CRM e coordenação do time | expansao-comercial, coach-wizard, pre-venda, pos-venda, crm-relacionamento |
 
 Veja a [instalação e importação do time](docs/11-seu-computador.md).

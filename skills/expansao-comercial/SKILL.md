@@ -39,9 +39,9 @@ Escolha o **primeiro** da lista que combina com as respostas:
 | Não sabe dizer para quem vende ou por que é escolhido | Oferta | Reescrever a oferta e testar com clientes atuais | Estrategista e Copywriter |
 | Muita gente chama e pouca compra | Conversa | Resposta rápida, roteiro de venda e retorno a quem parou | Copywriter |
 | Compra uma vez e some | Recompra | Mensagem e oferta para quem já comprou | Copywriter |
-| Chega visita e ninguém chama | Página | Arrumar a página e o botão de contato | Web Designer |
+| Chega visita e ninguém chama | Página | Arrumar a página e o botão de contato | Estrategista de Funil |
 | Vende bem, mas não sabe de onde vem | Medição | Medir a origem de cada contato | Gestor de Tráfego |
-| Pouca gente conhece, e há pouco dinheiro | Alcance | Conteúdo e indicação | Social Media e Editor de Vídeo |
+| Pouca gente conhece, e há pouco dinheiro | Alcance | Conteúdo e indicação | Social Media e Videomaker |
 | Pouca gente conhece, a conversa vende e há verba | Escala | Anúncio pequeno, com limite de gasto | Gestor de Tráfego |
 
 Nenhum combina: diga isso e faça a pergunta que falta. Mostre o gargalo, o que a pessoa disse que aponta para ele e o que faria você mudar de ideia.

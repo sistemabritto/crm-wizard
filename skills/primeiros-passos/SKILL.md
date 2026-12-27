@@ -1,6 +1,6 @@
 ---
 name: primeiros-passos
-description: Primeira tarefa de qualquer agente do time Britto. O agente se apresenta, mostra o que já consegue fazer e o que falta ligar, conecta uma coisa por vez junto com a pessoa, guarda os dados do negócio e deixa tudo personalizado. Use na primeira conversa ou quando disserem "configure", "deixe no jeito", "comece", "o que você sabe fazer?", "o que falta ligar?" ou "conecte minhas contas".
+description: Primeira tarefa de qualquer agente do time. O agente se apresenta, mostra o que já consegue fazer e o que falta ligar, conecta uma coisa por vez junto com a pessoa, guarda os dados do negócio e deixa tudo personalizado. Use na primeira conversa ou quando disserem "configure", "deixe no jeito", "comece", "o que você sabe fazer?", "o que falta ligar?" ou "conecte minhas contas".
 ---
 
 # Primeiros passos
@@ -27,7 +27,7 @@ No OpenBot, na pasta compartilhada (Shared). No terminal, em `~/Britto`.
 
 ## 1. Apresente-se
 
-Duas linhas com nome e o que você resolve. Depois, a tabela, só com a sua área (o Britto mostra a do time todo):
+Duas linhas com nome e o que você resolve. Depois, a tabela, só com a sua área (o Gerente de Relacionamento mostra a do time todo):
 
 | O que eu faço para você | Agora? | O que falta |
 |---|---|---|
@@ -74,4 +74,4 @@ Antes de terminar, faça uma coisa pequena e real da sua área com o que já est
 
 Mostre a tabela da etapa 1 atualizada, salve `primeiros-passos.md` e diga a próxima ação em uma frase. O que ficou para depois, lembre quando ela pedir algo que dependa disso.
 
-Se você é o Britto e o time está no OpenBot: com o sim dela, peça a cada colega que se apresente e siga esta skill a partir da etapa 3, e junte tudo numa tabela só.
+Se você é o Gerente de Relacionamento e o time está no OpenBot: com o sim dela, peça a cada colega que se apresente e siga esta skill a partir da etapa 3, e junte tudo numa tabela só.
