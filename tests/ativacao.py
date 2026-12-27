@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as d:
     text += '\nfazer chave ""\n}\n'
     script = home/'teste.sh'; script.write_text(text)
     env = dict(os.environ, HOME=d, BRITTO_LICENCA='http://127.0.0.1:%d' % server.server_port, BRITTO_SEM_MENU='1')
-    for letter, expected in [('B','essa chave não existe'), ('C','outros computadores'), ('A','chave aceita')]:
+    for letter, expected in [('B','essa chave não existe'), ('C','ativada em outro lugar'), ('A','chave aceita')]:
         run = subprocess.run(['bash', str(script), '--so', 'openbot'], input='BRITTO-'+letter*20+'\n\n', text=True, capture_output=True, env=env, timeout=90)
         assert expected in run.stdout, (expected, run.stdout, run.stderr)
     z = zipfile.ZipFile(home/'Downloads/time-britto-openbot.zip')
